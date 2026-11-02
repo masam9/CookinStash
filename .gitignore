@@ -1,0 +1,22 @@
+# Secrets: never commit
+.env
+*.env
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS
+.DS_Store
