@@ -1,10 +1,10 @@
-# 🍝 Recipe Saver
+# 🍝 CookinStash
 
 **Share a cooking video from Instagram, TikTok or YouTube and get the recipe, ingredients first.**
 
 Recipes on social media are hard to use later. The ingredients are buried in a long caption,
 only shown on screen, or only said out loud in the video. Then the post gets lost among your
-saved items. Recipe Saver turns the post into a clean recipe card on your phone, with a
+saved items. CookinStash turns the post into a clean recipe card on your phone, with a
 ticking checklist of ingredients, a servings calculator and your own categories.
 
 > **Status:** early version (v0.1), working end-to-end on a real phone. Built for personal use.
@@ -13,7 +13,7 @@ ticking checklist of ingredients, a servings calculator and your own categories.
 
 ## Features
 
-- **Share straight from the app you're in.** Tap *Share → Recipe Saver* in Instagram, TikTok or YouTube.
+- **Share straight from the app you're in.** Tap *Share → CookinStash* in Instagram, TikTok or YouTube.
   You can also paste a link (a link you copied is filled in for you).
 - **Ingredients first.** Every ingredient is split into amount, unit, name and note (e.g. *3 clove garlic, minced*),
   grouped by section (*For the sauce*, *For the dough*).
@@ -35,8 +35,8 @@ ticking checklist of ingredients, a servings calculator and your own categories.
 
 | I want to… | Do this |
 |---|---|
-| Save a recipe from a video | In Instagram / TikTok / YouTube tap **Share → Recipe Saver**. Wait a few seconds. The recipe opens. |
-| Save from a link | Open Recipe Saver, tap **Add recipe**, paste the link, tap **Get recipe**. |
+| Save a recipe from a video | In Instagram / TikTok / YouTube tap **Share → CookinStash**. Wait a few seconds. The recipe opens. |
+| Save from a link | Open CookinStash, tap **Add recipe**, paste the link, tap **Get recipe**. |
 | Change the number of servings | On a recipe, use **−** / **+** next to "servings". All amounts update. |
 | Tick off ingredients | Tap an ingredient. **Uncheck** clears all ticks. |
 | Send the shopping list to someone | On a recipe tap the **share** icon (top right), or **Copy**. |
@@ -122,5 +122,5 @@ This program is distributed in the hope that it will be useful, but **WITHOUT AN
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the [LICENSE](LICENSE) file for the full text.
 
-Recipes and videos belong to their creators. Recipe Saver stores a personal copy for your own
+Recipes and videos belong to their creators. CookinStash stores a personal copy for your own
 cooking and always links back to the original post.

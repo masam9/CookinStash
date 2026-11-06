@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "RecipeSaver"
+rootProject.name = "CookinStash"
 include(":app")

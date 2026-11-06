@@ -197,7 +197,7 @@ private fun EmptyState(filtered: Boolean) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Text(
             if (filtered) "No recipes match."
-            else "No recipes yet.\n\nShare a recipe video from Instagram, TikTok or YouTube to Recipe Saver, or tap “Add recipe” and paste a link.",
+            else "No recipes yet.\n\nShare a recipe video from Instagram, TikTok or YouTube to CookinStash, or tap “Add recipe” and paste a link.",
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
