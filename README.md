@@ -7,7 +7,7 @@ only shown on screen, or only said out loud in the video. Then the post gets los
 saved items. CookinStash turns the post into a clean recipe card on your phone, with a
 ticking checklist of ingredients, a servings calculator and your own categories.
 
-> **Status:** early version (v0.1), working end-to-end on a real phone. Built for personal use.
+> **Status:** early version (v0.2), working end-to-end on a real phone. Built for personal use.
 
 ---
 
@@ -108,7 +108,7 @@ adb reverse tcp:8000 tcp:8000   # app → Settings → server: 127.0.0.1:8000
 - Hosted server, so no computer is needed
 - Backup / sync between devices
 
-See [PLAN.md](PLAN.md) for the full plan.
+See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
 ## License
 
