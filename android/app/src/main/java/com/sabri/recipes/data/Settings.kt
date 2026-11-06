@@ -3,7 +3,7 @@ package com.sabri.recipes.data
 import android.content.Context
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Server address + app token, editable in the Settings screen. */
+/** Server address, app token and Gemini key/model, editable in the Settings screen. Saved on the phone. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -16,8 +16,19 @@ class Settings(context: Context) {
         get() = prefs.getString("app_token", "") ?: ""
         set(value) = prefs.edit().putString("app_token", value.trim()).apply()
 
+    /** Your own Gemini API key. Blank = the server uses the key from its .env. */
+    var geminiApiKey: String
+        get() = prefs.getString("gemini_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("gemini_api_key", value.filterNot { it.isWhitespace() }).apply()
+
+    /** Gemini model id, e.g. "gemini-2.5-flash". Blank = the server's default. */
+    var geminiModel: String
+        get() = prefs.getString("gemini_model", "") ?: ""
+        set(value) = prefs.edit().putString("gemini_model", value.trim().removePrefix("models/")).apply()
+
     companion object {
         const val DEFAULT_URL = "http://10.0.2.2:8000/"
+        const val DEFAULT_MODEL = "gemini-2.5-flash"
 
         /**
          * Cleans up what people type: strips spaces (keyboards like to insert them),

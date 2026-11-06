@@ -28,6 +28,8 @@ ticking checklist of ingredients, a servings calculator and your own categories.
 - **Edit anything.** Fix what the AI got wrong, or type a recipe in yourself.
 - **Never a dead end.** If a post can't be read, paste the caption text and the ingredients are still extracted.
 - **Works offline after saving.** Saved recipes live on your phone.
+- **Your own Gemini key and model.** Save your API key once in Settings and pick any Gemini model
+  (the app can list every model your key can use).
 
 ## How to use the app
 
@@ -65,7 +67,8 @@ watch the video.
 
 - **`android/`**: the app (Kotlin, Jetpack Compose, Material 3, Room, Retrofit, Coil).
 - **`backend/`**: the recipe server (Python, FastAPI, yt-dlp, Google Gen AI SDK).
-  It keeps the AI key off the phone and runs the tools that can't run on Android.
+  It runs the tools that can't run on Android. The Gemini key can live in the server's `.env`
+  or be saved in the app's Settings (the app then sends it to the server with each request).
 
 The server must be running somewhere the phone can reach: your computer (via USB or Wi-Fi)
 or a cloud host.
@@ -80,7 +83,7 @@ Quick version (for people who've done this before):
 ```bash
 # server
 cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # add GEMINI_API_KEY
+cp .env.example .env   # add GEMINI_API_KEY, or set the key in the app's Settings
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 # app (phone connected with USB debugging)

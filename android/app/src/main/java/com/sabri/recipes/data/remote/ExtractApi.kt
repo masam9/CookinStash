@@ -67,13 +67,15 @@ class ExtractException(val code: String, override val message: String) : Excepti
 object ExtractApi {
     val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
-    fun create(baseUrl: String, token: String): ExtractService {
+    fun create(baseUrl: String, token: String, geminiKey: String = "", geminiModel: String = ""): ExtractService {
         val client = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS) // video transcription can be slow
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                 if (token.isNotBlank()) req.header("X-App-Token", token)
+                if (geminiKey.isNotBlank()) req.header("X-Gemini-Key", geminiKey)
+                if (geminiModel.isNotBlank()) req.header("X-Gemini-Model", geminiModel)
                 chain.proceed(req.build())
             }
             .build()
