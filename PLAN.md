@@ -1,4 +1,4 @@
-# Recipe Saver: Android App Plan
+# CookinStash: Android App Plan
 
 > Original planning document. The AI provider was later switched from Claude to Gemini (multimodal, free tier), which also covers the "recipe only spoken in the video" case.
 

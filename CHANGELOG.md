@@ -1,11 +1,12 @@
 # Changelog
 
-All notable changes to Recipe Saver. Versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
 ## [0.2.0] - 2026-11-06
 
 ### New
+- **New name: CookinStash.** The app was called Recipe Saver. Your saved recipes and settings stay.
 - **Your own Gemini API key, saved in the app.** Go to **⋮ → Settings → Gemini AI**, paste your key once
   and tap **Save**. It stays saved, so you don't paste it again when you open the app.
 - **Pick any Gemini model.** Choose from the list, type any model id, or tap **Load all models for my key**
@@ -23,7 +24,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - The Settings screen scrolls, so everything fits on small phones.
 
 ### Install
-1. Download `recipe-saver-v0.2.0.apk` below on your phone and open it.
+1. Download `cookinstash-v0.2.0.apk` below on your phone and open it.
    Allow "Install unknown apps" for your browser or Files app if asked.
 2. **Coming from v0.1 that you built yourself?** That copy was signed with a different key, so Android
    will say the app conflicts. Uninstall it first. This deletes recipes saved in the app, so copy

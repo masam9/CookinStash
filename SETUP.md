@@ -224,7 +224,7 @@ and the server uses them instead of `.env`. Leave them empty to use the server's
 
 ### 5d. Try it
 
-Open a recipe video on YouTube → **Share → Recipe Saver**. The recipe should open within a few seconds.
+Open a recipe video on YouTube → **Share → CookinStash**. The recipe should open within a few seconds.
 
 ---
 
@@ -293,8 +293,9 @@ GitHub Actions (`.github/workflows/android.yml`) builds the APK for you:
 
 - **Every push and pull request:** runs the unit tests and builds the APK. Download it from the run's
   page on the **Actions** tab, under *Artifacts*. These test builds use a throwaway key.
-- **Pushing a version tag** (e.g. `v0.2.0`): builds the APK signed with the release key and publishes it
-  on the **Releases** page, with the matching section of `CHANGELOG.md` as release notes.
+- **Publishing a release:** builds the APK signed with the release key and publishes it on the
+  **Releases** page, with the matching section of `CHANGELOG.md` as release notes. Start it with the
+  **Run workflow** button (below) or by pushing a version tag such as `v0.2.0`.
 
 ### One time: create the release signing key
 
@@ -320,11 +321,15 @@ A tag build without these secrets stops with an error instead of publishing a wr
 ### Each release
 
 1. In `android/app/build.gradle.kts`, raise `versionCode` by 1 and set `versionName` (e.g. `"0.3.0"`).
-2. Add a `## [0.3.0] - <date>` section at the top of `CHANGELOG.md`.
-3. Merge to `main`, then tag that commit and push the tag:
-   ```bash
-   git switch main && git pull
-   git tag v0.3.0 && git push origin v0.3.0
-   ```
-4. Watch the **Actions** tab. When it's green, the release with `recipe-saver-v0.3.0.apk` is on the
-   **Releases** page. The tag must match `versionName`, or the build stops.
+2. Add a `## [0.3.0] - <date>` section at the top of `CHANGELOG.md`. It becomes the release notes.
+3. Merge to `main`.
+4. On GitHub: **Actions → Android build → Run workflow**. Leave the branch on `main`, tick
+   **Publish a release**, and click **Run workflow**.
+5. About 6 minutes later, `cookinstash-v0.3.0.apk` is on the **Releases** page, with a new tag `v0.3.0`.
+
+From the terminal, pushing the tag does the same:
+```bash
+git fetch origin && git tag -a v0.3.0 origin/main -m "CookinStash 0.3.0" && git push origin v0.3.0
+```
+The tag must match `versionName`, or the build stops. A version that's already released can't be
+published again: raise the version first.

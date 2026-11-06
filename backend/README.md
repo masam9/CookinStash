@@ -1,4 +1,4 @@
-# Recipe Saver backend
+# CookinStash backend
 
 Turns an Instagram / TikTok / YouTube link into a structured recipe (ingredients first) using Gemini.
 If the caption has no recipe, Gemini watches the video (YouTube by URL, TikTok/Instagram downloaded + uploaded).

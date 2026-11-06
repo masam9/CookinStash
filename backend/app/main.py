@@ -27,7 +27,7 @@ from .fetch import FetchError, SourceContent, download_video, fetch_source  # no
 from .schemas import ExtractedRecipe, ExtractRequest, ExtractTextRequest, RecipeResponse, Source  # noqa: E402
 
 log = logging.getLogger("uvicorn.error")
-app = FastAPI(title="Recipe Saver API")
+app = FastAPI(title="CookinStash API")
 
 APP_TOKEN = os.getenv("APP_TOKEN")  # shared secret the Android app sends; unset = no auth (dev)
 _cache: dict[str, RecipeResponse] = {}
