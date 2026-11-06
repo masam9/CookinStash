@@ -6,6 +6,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /** Server address, app token and Gemini key/model, editable in the Settings screen. Saved on the phone. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val secrets = SecretStore(context)
+
+    init {
+        // Move a key saved in plain text by an earlier build into encrypted storage.
+        prefs.getString("gemini_api_key", null)?.let { plain ->
+            if (plain.isNotEmpty()) secrets.put("gemini_api_key", plain)
+            prefs.edit().remove("gemini_api_key").apply()
+        }
+    }
 
     var serverUrl: String
         // 10.0.2.2 is the host machine when running in the Android emulator.
@@ -16,10 +25,10 @@ class Settings(context: Context) {
         get() = prefs.getString("app_token", "") ?: ""
         set(value) = prefs.edit().putString("app_token", value.trim()).apply()
 
-    /** Your own Gemini API key. Blank = the server uses the key from its .env. */
+    /** Your own Gemini API key, encrypted with the Android Keystore. Blank = the server uses its .env key. */
     var geminiApiKey: String
-        get() = prefs.getString("gemini_api_key", "") ?: ""
-        set(value) = prefs.edit().putString("gemini_api_key", value.filterNot { it.isWhitespace() }).apply()
+        get() = secrets.get("gemini_api_key").orEmpty()
+        set(value) = secrets.put("gemini_api_key", value.filterNot { it.isWhitespace() })
 
     /** Gemini model id, e.g. "gemini-2.5-flash". Blank = the server's default. */
     var geminiModel: String

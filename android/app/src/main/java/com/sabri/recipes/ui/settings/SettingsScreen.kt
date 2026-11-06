@@ -85,7 +85,11 @@ fun SettingsScreen(onBack: () -> Unit) {
             Text("Gemini AI", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = apiKey,
-                onValueChange = { apiKey = it; modelStatus = null },
+                onValueChange = {
+                    // Models loaded for the previous key may not apply to this one: reset the list.
+                    if (it != apiKey) { models = SUGGESTED_MODELS; modelStatus = null }
+                    apiKey = it
+                },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Gemini API key") },
                 placeholder = { Text("AIza…") },
@@ -140,9 +144,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                 onClick = {
                     loadingModels = true
                     modelStatus = null
+                    val keyUsed = apiKey
                     scope.launch {
                         try {
-                            val loaded = GeminiModels.list(apiKey.filterNot { it.isWhitespace() })
+                            val loaded = GeminiModels.list(keyUsed.filterNot { it.isWhitespace() })
+                            if (apiKey != keyUsed) return@launch // key edited while loading: drop stale result
                             if (loaded.isEmpty()) {
                                 modelStatus = "No Gemini models found for this key."
                             } else {
@@ -151,7 +157,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 modelMenuOpen = true
                             }
                         } catch (t: Throwable) {
-                            modelStatus = ExtractApi.toUserError(t).message
+                            if (apiKey == keyUsed) modelStatus = ExtractApi.toUserError(t).message
                         } finally {
                             loadingModels = false
                         }

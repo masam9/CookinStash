@@ -207,6 +207,8 @@ In **⋮ → Settings → Gemini AI**:
 2. Pick a **Gemini model**, or tap **Load all models for my key** to list every Gemini model your key can
    use, straight from Google. You can also type any model id.
 3. Tap **Save**. The key and model stay saved on the phone, so you only do this once.
+   The key is encrypted with the Android Keystore and left out of phone backups, so after
+   moving to a new phone you paste it once more.
 
 The app sends them to your recipe server with each request (`X-Gemini-Key` / `X-Gemini-Model` headers),
 and the server uses them instead of `.env`. Leave them empty to use the server's own key and model.
