@@ -284,3 +284,47 @@ android/app/src/main/java/com/sabri/recipes/
 
 Never commit `.env`, API keys, keystores or APKs. They're already in `.gitignore`.
 All contributions are licensed under the **GNU GPL v3** (see [LICENSE](LICENSE)).
+
+---
+
+## 10. Publishing a release (APK on GitHub)
+
+GitHub Actions (`.github/workflows/android.yml`) builds the APK for you:
+
+- **Every push and pull request:** runs the unit tests and builds the APK. Download it from the run's
+  page on the **Actions** tab, under *Artifacts*. These test builds use a throwaway key.
+- **Pushing a version tag** (e.g. `v0.2.0`): builds the APK signed with the release key and publishes it
+  on the **Releases** page, with the matching section of `CHANGELOG.md` as release notes.
+
+### One time: create the release signing key
+
+Android only installs an update over an existing app if both are signed with the **same key**, so every
+release must use one permanent key. Create it on your computer (not in the repo folder):
+```bash
+keytool -genkeypair -v -keystore ~/recipe-saver-release.jks -alias recipe-saver -keyalg RSA -keysize 4096 -validity 10000
+```
+It asks for a password and a name. **Back up the `.jks` file and the password** (e.g. in a password
+manager). If you lose them, users have to uninstall the app (and lose their recipes) to get updates.
+
+Then on GitHub: **Settings → Secrets and variables → Actions → New repository secret**, and add:
+
+| Secret | Value |
+|---|---|
+| `RELEASE_KEYSTORE_BASE64` | Output of `base64 -w0 ~/recipe-saver-release.jks` (macOS: `base64 -i ~/recipe-saver-release.jks`) |
+| `RELEASE_KEYSTORE_PASSWORD` | The keystore password |
+| `RELEASE_KEY_ALIAS` | `recipe-saver` |
+| `RELEASE_KEY_PASSWORD` | The key password (the same as the keystore password unless you chose another) |
+
+A tag build without these secrets stops with an error instead of publishing a wrongly signed APK.
+
+### Each release
+
+1. In `android/app/build.gradle.kts`, raise `versionCode` by 1 and set `versionName` (e.g. `"0.3.0"`).
+2. Add a `## [0.3.0] - <date>` section at the top of `CHANGELOG.md`.
+3. Merge to `main`, then tag that commit and push the tag:
+   ```bash
+   git switch main && git pull
+   git tag v0.3.0 && git push origin v0.3.0
+   ```
+4. Watch the **Actions** tab. When it's green, the release with `recipe-saver-v0.3.0.apk` is on the
+   **Releases** page. The tag must match `versionName`, or the build stops.
