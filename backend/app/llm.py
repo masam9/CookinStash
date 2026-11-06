@@ -2,6 +2,7 @@
 
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from google import genai
@@ -36,16 +37,31 @@ class LLMError(Exception):
         self.code = code
 
 
-_client: genai.Client | None = None
+@dataclass(frozen=True)
+class GeminiConfig:
+    """Per-request Gemini settings. Empty values fall back to the server's .env."""
+
+    api_key: str | None = None
+    model: str | None = None
+
+    @property
+    def model_name(self) -> str:
+        return (self.model or "").strip() or MODEL
 
 
-def client() -> genai.Client:
-    global _client
-    if _client is None:
-        if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
-            raise LLMError("no_api_key", "Server is missing GEMINI_API_KEY (set it in backend/.env).")
-        _client = genai.Client()
-    return _client
+_clients: dict[str | None, genai.Client] = {}
+
+
+def client(cfg: GeminiConfig) -> genai.Client:
+    key = (cfg.api_key or "").strip() or None
+    if key not in _clients:
+        if key is None and not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
+            raise LLMError("no_api_key", "No Gemini API key. Add one in the app (Settings → Gemini API key) "
+                                         "or set GEMINI_API_KEY in backend/.env.")
+        if len(_clients) > 16:  # keys typed in the app; don't grow forever
+            _clients.clear()
+        _clients[key] = genai.Client(api_key=key) if key else genai.Client()
+    return _clients[key]
 
 
 def _context_text(src: SourceContent) -> str:
@@ -58,10 +74,10 @@ def _context_text(src: SourceContent) -> str:
     return "\n\n".join(parts)
 
 
-def _generate(contents: list) -> ExtractedRecipe:
+def _generate(cfg: GeminiConfig, contents: list) -> ExtractedRecipe:
     try:
-        resp = client().models.generate_content(
-            model=MODEL,
+        resp = client(cfg).models.generate_content(
+            model=cfg.model_name,
             contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM,
@@ -74,6 +90,9 @@ def _generate(contents: list) -> ExtractedRecipe:
             raise LLMError("busy", "AI rate limit reached (free tier). Wait a minute and try again.") from e
         if e.code in (401, 403) or "API key" in (e.message or ""):
             raise LLMError("bad_api_key", "The Gemini API key was rejected.") from e
+        if e.code == 404:
+            raise LLMError("bad_model", f"Gemini model \"{cfg.model_name}\" wasn't found. "
+                                        "Pick another model in Settings.") from e
         raise LLMError("llm_error", f"AI request failed ({e.code}): {e.message}") from e
     except errors.ServerError as e:
         raise LLMError("llm_error", f"AI service error ({e.code}). Try again.") from e
@@ -86,20 +105,20 @@ def _generate(contents: list) -> ExtractedRecipe:
     raise LLMError("llm_error", "The AI returned no result (possibly blocked by safety filters).")
 
 
-def extract_from_text(src: SourceContent) -> ExtractedRecipe:
+def extract_from_text(cfg: GeminiConfig, src: SourceContent) -> ExtractedRecipe:
     """Cheap first pass: caption/description only."""
-    return _generate([_context_text(src)])
+    return _generate(cfg, [_context_text(src)])
 
 
-def extract_from_youtube(src: SourceContent) -> ExtractedRecipe:
+def extract_from_youtube(cfg: GeminiConfig, src: SourceContent) -> ExtractedRecipe:
     """Gemini can watch public YouTube videos directly from the URL."""
     video = types.Part(file_data=types.FileData(file_uri=src.url))
-    return _generate([video, _context_text(src)])
+    return _generate(cfg, [video, _context_text(src)])
 
 
-def extract_from_video_file(src: SourceContent, path: Path) -> ExtractedRecipe:
+def extract_from_video_file(cfg: GeminiConfig, src: SourceContent, path: Path) -> ExtractedRecipe:
     """Upload a downloaded video (TikTok/Instagram), wait for processing, extract, then delete it."""
-    c = client()
+    c = client(cfg)
     f = c.files.upload(file=path)
     try:
         deadline = time.monotonic() + 120
@@ -110,7 +129,7 @@ def extract_from_video_file(src: SourceContent, path: Path) -> ExtractedRecipe:
             f = c.files.get(name=f.name)
         if f.state == types.FileState.FAILED:
             raise LLMError("llm_error", "The AI couldn't process this video.")
-        return _generate([f, _context_text(src)])
+        return _generate(cfg, [f, _context_text(src)])
     finally:
         try:
             c.files.delete(name=f.name)

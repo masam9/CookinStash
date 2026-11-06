@@ -19,7 +19,7 @@ class RecipeRepository(
     private val recipes = db.recipeDao()
     private val categories = db.categoryDao()
 
-    private fun api() = ExtractApi.create(settings.serverUrl, settings.appToken)
+    private fun api() = ExtractApi.create(settings.serverUrl, settings.appToken, settings.geminiApiKey, settings.geminiModel)
 
     fun observeRecipes(categoryId: Long?, query: String): Flow<List<RecipeWithDetails>> =
         recipes.observeRecipes(categoryId, query.trim())

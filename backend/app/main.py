@@ -3,6 +3,9 @@
 POST /extract       {"url": "<shared text or link>"} -> RecipeResponse
 POST /extract-text  {"text": "<pasted caption>"}     -> RecipeResponse
 
+Optional headers from the app: X-Gemini-Key and X-Gemini-Model. When set they are used
+instead of GEMINI_API_KEY / GEMINI_MODEL from .env.
+
 Flow for /extract: read the caption (fast, cheap). If it has no full recipe, let Gemini
 watch the video (YouTube by URL; TikTok/Instagram are downloaded and uploaded).
 """
@@ -35,6 +38,13 @@ def check_token(x_app_token: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="Invalid app token.")
 
 
+def gemini_config(
+    x_gemini_key: str | None = Header(default=None),
+    x_gemini_model: str | None = Header(default=None),
+) -> llm.GeminiConfig:
+    return llm.GeminiConfig(api_key=x_gemini_key, model=x_gemini_model)
+
+
 @app.get("/health")
 def health() -> dict:
     return {"ok": True, "model": llm.MODEL}
@@ -49,20 +59,20 @@ def _good_enough(r: ExtractedRecipe) -> bool:
     return r.is_recipe and len(r.ingredients) >= 2 and r.confidence != "low"
 
 
-def _extract_from_video(src: SourceContent) -> ExtractedRecipe:
+def _extract_from_video(cfg: llm.GeminiConfig, src: SourceContent) -> ExtractedRecipe:
     if src.platform == "youtube":
-        return llm.extract_from_youtube(src)
+        return llm.extract_from_youtube(cfg, src)
     with tempfile.TemporaryDirectory(prefix="recipe-") as tmp:
         path = download_video(src.url, Path(tmp))
-        return llm.extract_from_video_file(src, path)
+        return llm.extract_from_video_file(cfg, src, path)
 
 
 @app.post("/extract-text", response_model=RecipeResponse, dependencies=[Depends(check_token)])
-async def extract_text(req: ExtractTextRequest) -> RecipeResponse:
+async def extract_text(req: ExtractTextRequest, cfg: llm.GeminiConfig = Depends(gemini_config)) -> RecipeResponse:
     """Fallback when the link can't be read: the user pastes the caption / recipe text."""
     src = SourceContent(platform="other", url="", title=None, description=req.text, author=None, thumbnail=None)
     try:
-        recipe = await run_in_threadpool(llm.extract_from_text, src)
+        recipe = await run_in_threadpool(llm.extract_from_text, cfg, src)
     except llm.LLMError as e:
         raise _http_error(e)
     if not recipe.is_recipe:
@@ -71,7 +81,7 @@ async def extract_text(req: ExtractTextRequest) -> RecipeResponse:
 
 
 @app.post("/extract", response_model=RecipeResponse, dependencies=[Depends(check_token)])
-async def extract(req: ExtractRequest) -> RecipeResponse:
+async def extract(req: ExtractRequest, cfg: llm.GeminiConfig = Depends(gemini_config)) -> RecipeResponse:
     try:
         src = await run_in_threadpool(fetch_source, req.url)
     except FetchError as e:
@@ -81,13 +91,13 @@ async def extract(req: ExtractRequest) -> RecipeResponse:
         return _cache[src.url]
 
     try:
-        recipe = await run_in_threadpool(llm.extract_from_text, src)
+        recipe = await run_in_threadpool(llm.extract_from_text, cfg, src)
         log.info("caption pass: is_recipe=%s ingredients=%d confidence=%s",
                  recipe.is_recipe, len(recipe.ingredients), recipe.confidence)
         if not _good_enough(recipe):
             log.info("caption not enough, watching the video (%s)", src.platform)
             try:
-                recipe = await run_in_threadpool(_extract_from_video, src)
+                recipe = await run_in_threadpool(_extract_from_video, cfg, src)
             except FetchError as e:
                 log.warning("video download failed: %s", e)
                 if not recipe.is_recipe:

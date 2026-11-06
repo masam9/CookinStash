@@ -128,7 +128,8 @@ python3 -m venv .venv                       # creates an isolated Python environ
 cp .env.example .env                        # your private settings file (git-ignored)
 ```
 
-Now put your key into `.env`. Either open it in any text editor and fill in `GEMINI_API_KEY=`,
+You can put your key in the app instead (**⋮ → Settings → Gemini API key**, see step 6) and leave
+`GEMINI_API_KEY` empty here. Otherwise put your key into `.env`. Either open it in any text editor and fill in `GEMINI_API_KEY=`,
 or (Linux/macOS) paste it without it showing on screen:
 ```bash
 read -rsp "Paste Gemini key: " k && printf 'GEMINI_API_KEY=%s\nAPP_TOKEN=\n' "$k" > .env && chmod 600 .env
@@ -155,9 +156,9 @@ You should get JSON with the ingredients. The interactive API docs are at **http
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `GEMINI_API_KEY` | yes | Your key from step 3 |
+| `GEMINI_API_KEY` | no, if the key is set in the app | Your key from step 3. A key saved in the app takes priority. |
 | `APP_TOKEN` | no | If set, the app must send the same value (Settings → App token). Use it if the server is reachable by others. |
-| `GEMINI_MODEL` | no | Defaults to `gemini-2.5-flash`. Newer models may be "overloaded" on the free tier. |
+| `GEMINI_MODEL` | no | Defaults to `gemini-2.5-flash`. A model picked in the app takes priority. Newer models may be "overloaded" on the free tier. |
 
 ---
 
@@ -197,6 +198,20 @@ adb reverse tcp:8000 tcp:8000
 Then in the app: **⋮ → Settings → Recipe server address** → `127.0.0.1:8000` → **Save**.
 
 `adb reverse` is lost when you unplug the phone; run it again after replugging.
+
+### Gemini key and model in the app
+
+In **⋮ → Settings → Gemini AI**:
+
+1. Paste your key into **Gemini API key** (tap **Show** to check it).
+2. Pick a **Gemini model**, or tap **Load all models for my key** to list every Gemini model your key can
+   use, straight from Google. You can also type any model id.
+3. Tap **Save**. The key and model stay saved on the phone, so you only do this once.
+   The key is encrypted with the Android Keystore and left out of phone backups, so after
+   moving to a new phone you paste it once more.
+
+The app sends them to your recipe server with each request (`X-Gemini-Key` / `X-Gemini-Model` headers),
+and the server uses them instead of `.env`. Leave them empty to use the server's own key and model.
 
 <details>
 <summary>Other ways to connect</summary>
@@ -247,7 +262,8 @@ android/app/src/main/java/com/sabri/recipes/
 |---|---|
 | App: *"Can't reach the recipe server"* | Is the server running (`curl localhost:8000/health`)? Using USB: run `adb reverse tcp:8000 tcp:8000` again. Using Wi-Fi: your firewall is probably blocking port 8000, so use USB instead. |
 | App: *"Invalid URL host"* | Re-enter the server address in Settings. Phone keyboards sometimes insert a space. The field shows what will be saved. |
-| *"Server is missing GEMINI_API_KEY"* | `backend/.env` is missing or empty. Fill it in and restart the server. |
+| *"No Gemini API key"* | Add your key in the app (Settings → Gemini API key), or fill in `backend/.env` and restart the server. |
+| *"Gemini model … wasn't found"* | The model id is wrong or not available for your key. Tap **Load all models for my key** in Settings and pick one. |
 | *"The Gemini API key was rejected"* | Copy the key again from aistudio.google.com/apikey using the copy button. |
 | *"AI service error (503)"* | The model is overloaded (common for the newest models on the free tier). Retry, or use `gemini-2.5-flash`. |
 | *"AI rate limit reached"* | Free-tier limit. Wait a minute. |
