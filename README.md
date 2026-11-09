@@ -110,6 +110,11 @@ adb reverse tcp:8000 tcp:8000   # app → Settings → server: 127.0.0.1:8000
 
 See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
+## Credits
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) reads the posts and downloads the videos.
+- [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) (GPL-3.0) runs yt-dlp and Python on Android.
+
 ## License
 
 Copyright © 2026 masam9

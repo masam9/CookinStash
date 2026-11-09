@@ -4,10 +4,25 @@ import android.app.Application
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.db.AppDatabase
+import com.sabri.recipes.data.local.YtDlp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Manual dependency container; screens grab what they need from here. */
 class RecipeApp : Application() {
+    /** Lives as long as the process; for background work that isn't tied to a screen. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val settings by lazy { Settings(this) }
     val database by lazy { AppDatabase.build(this) }
+    val ytDlp by lazy { YtDlp(this) }
     val repository by lazy { RecipeRepository(database, settings) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Unpacking Python + yt-dlp takes a few seconds the first time; do it before the first share.
+        appScope.launch { runCatching { ytDlp.init() } }
+    }
 }

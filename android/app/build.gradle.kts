@@ -36,7 +36,17 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // yt-dlp ships a native Python per ABI; release targets modern phones only to keep the APK small.
+            ndk { abiFilters += "arm64-v8a" }
         }
+        debug {
+            // x86_64 so the debug build also runs in the Android emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
+    }
+    packaging {
+        // youtubedl-android runs Python from the extracted native libs (README: extractNativeLibs="true").
+        jniLibs { useLegacyPackaging = true }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -78,6 +88,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // yt-dlp + Python for Android (GPL-3.0). No ffmpeg / aria2c artifacts on purpose (see docs/ON_DEVICE_PLAN.md).
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
 
     testImplementation("junit:junit:4.13.2")
 }
