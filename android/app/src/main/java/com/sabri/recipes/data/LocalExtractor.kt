@@ -36,7 +36,7 @@ class LocalExtractor(
         val url = UrlParser.findUrl(sharedText)?.let(UrlParser::cleanUrl)
             ?: throw ExtractException("fetch_failed", "No link found in the shared text.")
 
-        val src = timed("yt-dlp info") { reader.info(url) }
+        val src = timed("yt-dlp info") { readInfo(url) }
         val workDir = File(cacheDir, "extract-${UUID.randomUUID()}")
         var download: Deferred<Result<File>>? = null
         try {
@@ -104,6 +104,25 @@ class LocalExtractor(
         val recipe = timed("text pass") { ai.extractFromText(src) }
         if (!recipe.isRecipe) throw ExtractException("no_recipe_in_text", "Couldn't find a recipe in that text.")
         return recipe.toRecipeDto(null)
+    }
+
+    /**
+     * Sites change often and break yt-dlp until it's updated. On a `fetch_failed`, update yt-dlp once
+     * and, if a newer version was installed, try once more. Never loops.
+     */
+    private suspend fun readInfo(url: String): SourceContent = try {
+        reader.info(url)
+    } catch (e: ExtractException) {
+        if (e.code != "fetch_failed") throw e
+        log("yt-dlp couldn't read the post; updating yt-dlp once")
+        val updated = try {
+            timed("yt-dlp update") { reader.update() }
+        } catch (u: ExtractException) {
+            false
+        }
+        if (!updated) throw e
+        log("yt-dlp updated, retrying once")
+        reader.info(url)
     }
 
     private suspend fun <T> timed(step: String, block: suspend () -> T): T {

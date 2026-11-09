@@ -22,11 +22,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +59,9 @@ private val SUGGESTED_MODELS = listOf(
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val settings = appContainer().settings
+    val ytDlp = appContainer().ytDlp
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
 
     var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
@@ -65,8 +71,15 @@ fun SettingsScreen(onBack: () -> Unit) {
     var models by remember { mutableStateOf(SUGGESTED_MODELS) }
     var loadingModels by remember { mutableStateOf(false) }
     var modelStatus by remember { mutableStateOf<String?>(null) }
+    var ytDlpVersion by remember { mutableStateOf<String?>(null) }
+    var updating by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        ytDlpVersion = runCatching { ytDlp.version() }.getOrElse { "unknown" }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
@@ -176,6 +189,37 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save") }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            // ── yt-dlp (reads the posts) ───────────────────────────
+            Text("Video reader", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "yt-dlp version: ${ytDlpVersion ?: "…"}\nUpdates itself once a day on Wi-Fi. " +
+                    "Update now if Instagram or TikTok links stop working.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(
+                onClick = {
+                    updating = true
+                    scope.launch {
+                        val message = try {
+                            if (ytDlp.update()) "yt-dlp updated." else "yt-dlp is already up to date."
+                        } catch (t: Throwable) {
+                            ExtractException.from(t).message
+                        } finally {
+                            updating = false
+                        }
+                        ytDlpVersion = runCatching { ytDlp.version() }.getOrElse { "unknown" }
+                        snackbar.showSnackbar("$message Version: $ytDlpVersion")
+                    }
+                },
+                enabled = !updating,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (updating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Update now")
+            }
         }
     }
 }

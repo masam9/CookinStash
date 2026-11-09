@@ -1,6 +1,7 @@
 package com.sabri.recipes.data.local
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.util.Log
 import com.sabri.recipes.data.model.SourceContent
 import com.sabri.recipes.data.model.ExtractException
@@ -29,17 +30,27 @@ interface PostReader {
 
     /** Downloads one mp4 that has video *and* audio into [dir] (port of `download_video`). */
     suspend fun downloadVideo(url: String, dir: File): File
+
+    /**
+     * Updates the reader (yt-dlp) to the newest stable release. Returns true if a newer version was
+     * installed, false if it was already up to date. Throws [ExtractException] `update_failed`.
+     */
+    suspend fun update(): Boolean
 }
 
 /**
  * yt-dlp running on the phone through youtubedl-android (bundled Python, no ffmpeg).
  *
- * Extractions run in parallel; anything that replaces the yt-dlp binary (see [exclusive]) waits until
- * no extraction is running, so an update never swaps the file underneath a running process.
+ * Extractions run in parallel; [update] (which replaces the yt-dlp binary) waits until no extraction
+ * is running and holds new ones back meanwhile, so the file is never swapped underneath a running
+ * process (Seal had a "bad local file header" bug from exactly that).
  */
 class YtDlp(private val context: Context) : PostReader {
     private val initLock = Mutex()
     @Volatile private var ready = false
+
+    private val prefs = context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
+    @Volatile private var cachedVersion: String? = null
 
     // Simple read/write lock: extractions take one permit, exclusive work takes them all.
     private val users = Semaphore(MAX_PARALLEL)
@@ -70,7 +81,7 @@ class YtDlp(private val context: Context) : PostReader {
     }
 
     /** Runs [block] once every running extraction has finished, blocking new ones meanwhile. */
-    internal suspend fun <T> exclusive(block: suspend () -> T): T {
+    private suspend fun <T> exclusive(block: suspend () -> T): T {
         init()
         return exclusiveLock.withLock {
             var held = 0
@@ -123,6 +134,40 @@ class YtDlp(private val context: Context) : PostReader {
             ?: throw ExtractException("fetch_failed", "Couldn't download the video (too large or unavailable).")
     }
 
+    override suspend fun update(): Boolean = exclusive {
+        val started = System.currentTimeMillis()
+        val status = try {
+            runInterruptible(Dispatchers.IO) {
+                YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext, YoutubeDL.UpdateChannel.STABLE)
+            }
+        } catch (e: YoutubeDLException) {
+            Log.w(TAG, "yt-dlp update failed", e)
+            throw ExtractException("update_failed", "Couldn't update yt-dlp. Check your internet connection.")
+        }
+        cachedVersion = null
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, System.currentTimeMillis()).apply()
+        Log.i(TAG, "yt-dlp update: $status in ${System.currentTimeMillis() - started} ms")
+        status == YoutubeDL.UpdateStatus.DONE
+    }
+
+    /** The installed yt-dlp version, e.g. "2026.10.31" (asks yt-dlp itself, cached until the next update). */
+    suspend fun version(): String {
+        cachedVersion?.let { return it }
+        return shared {
+            exec(YoutubeDLRequest(emptyList<String>()).addOption("--version"), "Couldn't read the yt-dlp version")
+                .trim().lineSequence().firstOrNull().orEmpty()
+        }.also { cachedVersion = it }
+    }
+
+    /** At app start: update in the background at most once per 24 h, and only on Wi-Fi / unmetered networks. */
+    suspend fun autoUpdateIfDue() {
+        val last = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0)
+        if (System.currentTimeMillis() - last < AUTO_UPDATE_INTERVAL_MS) return
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        if (cm == null || cm.activeNetwork == null || cm.isActiveNetworkMetered) return
+        runCatching { update() }
+    }
+
     /**
      * Runs yt-dlp. Blocking, so it runs on the IO pool; cancelling the coroutine interrupts the
      * thread, which makes youtubedl-android kill the yt-dlp process.
@@ -138,6 +183,8 @@ class YtDlp(private val context: Context) : PostReader {
     companion object {
         private const val TAG = "YtDlp"
         private const val MAX_PARALLEL = 4
+        private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
+        private const val AUTO_UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
         const val MAX_VIDEO_MB = 80
         private val json = Json { ignoreUnknownKeys = true }
 

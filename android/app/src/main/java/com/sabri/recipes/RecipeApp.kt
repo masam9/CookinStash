@@ -27,6 +27,10 @@ class RecipeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Unpacking Python + yt-dlp takes a few seconds the first time; do it before the first share.
-        appScope.launch { runCatching { ytDlp.init() } }
+        // Then keep yt-dlp current (at most daily, Wi-Fi only); sites change and break older versions.
+        appScope.launch {
+            runCatching { ytDlp.init() }
+            ytDlp.autoUpdateIfDue()
+        }
     }
 }
