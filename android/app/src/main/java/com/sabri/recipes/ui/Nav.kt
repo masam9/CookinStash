@@ -19,13 +19,15 @@ import com.sabri.recipes.ui.settings.SettingsScreen
 
 object Routes {
     const val HOME = "home"
-    const val ADD = "add?text={text}"
+    const val ADD = "add?text={text}&auto={auto}"
     const val RECIPE = "recipe/{id}"
     const val EDIT = "edit/{id}"
     const val CATEGORIES = "categories"
     const val SETTINGS = "settings"
 
-    fun add(text: String? = null) = if (text == null) "add" else "add?text=${Uri.encode(text)}"
+    /** [auto] = start importing [text] right away (a share); false = only fill in the link. */
+    fun add(text: String? = null, auto: Boolean = true) =
+        if (text == null) "add" else "add?text=${Uri.encode(text)}&auto=$auto"
     fun recipe(id: Long) = "recipe/$id"
     fun edit(id: Long) = "edit/$id" // 0 = new manual recipe
 }
@@ -33,15 +35,25 @@ object Routes {
 @Composable
 fun appContainer(): RecipeApp = LocalContext.current.applicationContext as RecipeApp
 
+/** Why the app was opened from outside: a share, or a tap on one of our notifications. */
+sealed interface LaunchRequest {
+    data class Share(val text: String) : LaunchRequest
+    data class OpenRecipe(val id: Long) : LaunchRequest
+    data class PrefillLink(val link: String) : LaunchRequest
+}
+
 @Composable
-fun AppNavHost(sharedText: String?, onSharedTextHandled: () -> Unit) {
+fun AppNavHost(launch: LaunchRequest?, onLaunchHandled: () -> Unit) {
     val nav = rememberNavController()
 
-    LaunchedEffect(sharedText) {
-        if (sharedText != null) {
-            nav.navigate(Routes.add(sharedText)) { launchSingleTop = true }
-            onSharedTextHandled()
+    LaunchedEffect(launch) {
+        when (launch) {
+            is LaunchRequest.Share -> nav.navigate(Routes.add(launch.text)) { launchSingleTop = true }
+            is LaunchRequest.OpenRecipe -> nav.navigate(Routes.recipe(launch.id)) { popUpTo(Routes.HOME) }
+            is LaunchRequest.PrefillLink -> nav.navigate(Routes.add(launch.link, auto = false)) { launchSingleTop = true }
+            null -> return@LaunchedEffect
         }
+        onLaunchHandled()
     }
 
     NavHost(navController = nav, startDestination = Routes.HOME) {
@@ -55,10 +67,14 @@ fun AppNavHost(sharedText: String?, onSharedTextHandled: () -> Unit) {
         }
         composable(
             Routes.ADD,
-            arguments = listOf(navArgument("text") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            arguments = listOf(
+                navArgument("text") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("auto") { type = NavType.BoolType; defaultValue = true },
+            ),
         ) { entry ->
             AddRecipeScreen(
                 initialText = entry.arguments?.getString("text"),
+                autoStart = entry.arguments?.getBoolean("auto") ?: true,
                 onBack = { nav.popBackStack() },
                 onImported = { id ->
                     nav.navigate(Routes.recipe(id)) { popUpTo(Routes.HOME) }

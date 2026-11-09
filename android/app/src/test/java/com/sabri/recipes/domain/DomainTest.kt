@@ -69,6 +69,34 @@ class UrlParserTest {
 
     @Test fun noUrl() = assertNull(UrlParser.findUrl("just some words"))
 
+    @Test fun cleansInstagramShare() {
+        val raw = UrlParser.findUrl("Check out this reel! https://www.instagram.com/reel/C9xYz12AbCd/?igsh=MTc4MmM1YmI2Ng==")!!
+        assertEquals("https://www.instagram.com/reel/C9xYz12AbCd/", UrlParser.cleanUrl(raw))
+    }
+
+    @Test fun cleansTikTokShare() {
+        val raw = "https://www.tiktok.com/@chef/video/7312345678901234567?is_from_webapp=1&sender_device=pc&_r=1&_t=8abc"
+        assertEquals("https://www.tiktok.com/@chef/video/7312345678901234567", UrlParser.cleanUrl(raw))
+    }
+
+    @Test fun cleansYouTubeShareButKeepsVideoId() {
+        assertEquals("https://youtu.be/dQw4w9WgXcQ", UrlParser.cleanUrl("https://youtu.be/dQw4w9WgXcQ?si=AbCdEf123"))
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42",
+            UrlParser.cleanUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share&t=42&utm_source=x#comments"),
+        )
+    }
+
+    @Test fun cleanKeepsLinksWithoutTracking() {
+        assertEquals("https://vm.tiktok.com/ZMhAbCdEf/", UrlParser.cleanUrl("https://vm.tiktok.com/ZMhAbCdEf/"))
+        assertEquals("not a url", UrlParser.cleanUrl("not a url"))
+    }
+
+    @Test fun platformLooksAtTheHost() {
+        assertEquals("other", UrlParser.platformOf("https://example.com/?ref=youtube.com"))
+        assertEquals("youtube", UrlParser.platformOf("https://m.youtube.com/shorts/abc"))
+    }
+
     @Test fun detectsPlatforms() {
         assertEquals("youtube", UrlParser.platformOf("https://youtu.be/abc"))
         assertEquals("youtube", UrlParser.platformOf("https://www.youtube.com/shorts/abc"))

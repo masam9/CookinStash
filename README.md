@@ -7,7 +7,7 @@ only shown on screen, or only said out loud in the video. Then the post gets los
 saved items. CookinStash turns the post into a clean recipe card on your phone, with a
 ticking checklist of ingredients, a servings calculator and your own categories.
 
-> **Status:** early version (v0.2), working end-to-end on a real phone. Built for personal use.
+> **Status:** early version (v0.3), everything runs on the phone. Built for personal use.
 
 ---
 
@@ -52,63 +52,72 @@ watch the video.
 
 ## How it works
 
+Everything runs on your phone. There is no server and no computer involved.
+
 ```
- Phone (Android app)                    Recipe server (Python)                     Google Gemini
- ───────────────────                    ──────────────────────                     ─────────────
- Share link ──────── POST /extract ───▶ 1. read caption with yt-dlp
-                                        2. ask Gemini for the recipe ───────────▶ structured JSON
-                                        3. caption had no recipe?
-                                           → YouTube: send the video link ──────▶ watches video
-                                           → TikTok/Instagram: download small
-                                             video, upload, delete after ───────▶ watches video
- Saves recipe locally ◀── recipe JSON ──
- (Room / SQLite)
+ Phone (Android app)                                              Google Gemini
+ ───────────────────                                              ─────────────
+ Share link → yt-dlp on the phone reads the caption
+           → ask Gemini for the recipe (REST, your own key) ────▶ structured JSON
+           → caption had no recipe?
+               YouTube: send the video URL ─────────────────────▶ watches video
+               TikTok/Instagram: yt-dlp downloads a small mp4,
+               send it, delete it afterwards ───────────────────▶ watches video
+ → save in Room (SQLite, on the phone)
 ```
 
-- **`android/`**: the app (Kotlin, Jetpack Compose, Material 3, Room, Retrofit, Coil).
-- **`backend/`**: the recipe server (Python, FastAPI, yt-dlp, Google Gen AI SDK).
-  It runs the tools that can't run on Android. The Gemini key can live in the server's `.env`
-  or be saved in the app's Settings (the app then sends it to the server with each request).
-
-The server must be running somewhere the phone can reach: your computer (via USB or Wi-Fi)
-or a cloud host.
+- **`android/`**: the app (Kotlin, Jetpack Compose, Material 3, Room, OkHttp, WorkManager, Coil),
+  with [yt-dlp](https://github.com/yt-dlp/yt-dlp) running on the phone through
+  [youtubedl-android](https://github.com/JunkFood02/youtubedl-android).
+- The import keeps running when you go back to TikTok or Instagram right after sharing. A
+  notification tells you when the recipe is ready.
+- yt-dlp updates itself inside the app (at most once a day, on Wi-Fi), so a site change doesn't
+  need a new app version.
 
 ## Getting started
 
-New here? **[SETUP.md](SETUP.md)** walks you through everything from scratch: what to install,
-getting a free Gemini API key, running the server, building the app and putting it on your phone.
+1. Install the APK from the [Releases page](https://github.com/masam9/recipe-saver/releases) on your phone.
+2. Get a free Gemini API key at **https://aistudio.google.com/apikey**.
+3. Open CookinStash → **⋮ → Settings**, paste the key, pick a model and tap **Save**.
+4. Share a cooking video to CookinStash.
 
-Quick version (for people who've done this before):
-
-```bash
-# server
-cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # add GEMINI_API_KEY, or set the key in the app's Settings
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
-
-# app (phone connected with USB debugging)
-cd android && ./gradlew installDebug
-adb reverse tcp:8000 tcp:8000   # app → Settings → server: 127.0.0.1:8000
-```
+Want to build it yourself? **[SETUP.md](SETUP.md)** walks you through it from scratch.
 
 ## Limitations
 
-- **Instagram and TikTok sometimes block downloads**, especially from cloud servers. Use *Paste text* when that happens.
+- **Instagram and TikTok sometimes block downloads.** Use *Paste text* when that happens. If links
+  from a site stop working, try **Settings → Update now** (updates yt-dlp).
+- **Some videos can't be downloaded** because they only exist as separate video and audio
+  streams, which the app can't merge (it has no ffmpeg, to keep it small). You get a clear error
+  and can use *Paste text*. YouTube isn't affected.
+- **Mobile data:** when the AI has to watch a TikTok/Instagram video, the app downloads a small
+  copy (480p preferred, at most 80 MB) and sends it to Gemini. It's deleted right after.
+- **64-bit phones only** (arm64). Practically every phone from the last years is fine.
 - **Private posts** can't be read.
 - **AI mistakes happen.** Check amounts before cooking. Recipes the AI wasn't sure about show a yellow warning box.
 - **Free Gemini tier:** limited requests per minute. Google may use free-tier inputs to improve its models.
-  The server only sends public post content.
-- The server currently runs on your own computer. A permanent online server is planned.
+  The app only sends public post content.
+
+## Decisions
+
+The move from a server to the phone (v0.3.0) is planned in
+[docs/ON_DEVICE_PLAN.md](docs/ON_DEVICE_PLAN.md), including why videos up to 15 MB are sent inline,
+why there's no ffmpeg, and why the server was removed rather than kept as an option.
 
 ## Roadmap
 
 - Shopping list that merges ingredients from several recipes (2 onions + 1 onion = 3 onions)
 - "What can I cook?" from the ingredients you have
 - Metric ⇄ US unit conversion
-- Hosted server, so no computer is needed
+- Optional own server (restore from `v0.2.0`)
 - Backup / sync between devices
 
 See [docs/PLAN.md](docs/PLAN.md) for the full plan.
+
+## Credits
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) reads the posts and downloads the videos.
+- [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) (GPL-3.0) runs yt-dlp and Python on Android.
 
 ## License
 

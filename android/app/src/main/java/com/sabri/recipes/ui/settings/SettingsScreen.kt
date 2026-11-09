@@ -16,18 +16,21 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +43,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sabri.recipes.data.Settings
-import com.sabri.recipes.data.remote.ExtractApi
+import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.remote.GeminiModels
 import com.sabri.recipes.ui.appContainer
 import kotlinx.coroutines.launch
@@ -56,11 +59,11 @@ private val SUGGESTED_MODELS = listOf(
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val settings = appContainer().settings
+    val ytDlp = appContainer().ytDlp
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
 
-    var url by remember { mutableStateOf(settings.serverUrl) }
-    var token by remember { mutableStateOf(settings.appToken) }
     var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
     var showKey by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(settings.geminiModel) }
@@ -68,8 +71,15 @@ fun SettingsScreen(onBack: () -> Unit) {
     var models by remember { mutableStateOf(SUGGESTED_MODELS) }
     var loadingModels by remember { mutableStateOf(false) }
     var modelStatus by remember { mutableStateOf<String?>(null) }
+    var ytDlpVersion by remember { mutableStateOf<String?>(null) }
+    var updating by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        ytDlpVersion = runCatching { ytDlp.version() }.getOrElse { "unknown" }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
@@ -92,6 +102,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Gemini API key") },
+                isError = apiKey.isBlank(),
                 placeholder = { Text("AIza…") },
                 singleLine = true,
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -101,8 +112,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
                 supportingText = {
                     Text(
-                        if (apiKey.isBlank()) "Empty: the server uses its own key (backend/.env)."
-                        else "Saved on this phone and sent to your recipe server with each request.",
+                        if (apiKey.isBlank()) "Add your Gemini API key to extract recipes."
+                        else "Saved encrypted on this phone. Only sent to Google.",
                     )
                 },
             )
@@ -121,7 +132,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuOpen) },
                     supportingText = {
-                        Text(modelStatus ?: "Pick one, or type any model id. Empty = server default.")
+                        Text(modelStatus ?: "Pick one, or type any model id. Empty = ${Settings.DEFAULT_MODEL}.")
                     },
                 )
                 ExposedDropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
@@ -157,7 +168,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 modelMenuOpen = true
                             }
                         } catch (t: Throwable) {
-                            if (apiKey == keyUsed) modelStatus = ExtractApi.toUserError(t).message
+                            if (apiKey == keyUsed) modelStatus = ExtractException.from(t).message
                         } finally {
                             loadingModels = false
                         }
@@ -170,39 +181,45 @@ fun SettingsScreen(onBack: () -> Unit) {
                 else Text("Load all models for my key")
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-            // ── Recipe server ───────────────────────────────────────
-            Text("Recipe server", style = MaterialTheme.typography.titleMedium)
-            val cleaned = Settings.normalizeUrl(url)
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Recipe server address") },
-                singleLine = true,
-                isError = cleaned == null,
-                supportingText = {
-                    Text(if (cleaned == null) "Not a valid address" else "Will use: $cleaned")
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-            )
-            Text(
-                "Phone plugged in by USB: 127.0.0.1:8000\nSame Wi-Fi: <your laptop's IP>:8000\nEmulator: 10.0.2.2:8000",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), label = { Text("App token (optional)") }, singleLine = true)
             Button(
                 onClick = {
-                    settings.serverUrl = cleaned!!
-                    settings.appToken = token
                     settings.geminiApiKey = apiKey
                     settings.geminiModel = model
                     onBack()
                 },
-                enabled = cleaned != null,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save") }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            // ── yt-dlp (reads the posts) ───────────────────────────
+            Text("Video reader", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "yt-dlp version: ${ytDlpVersion ?: "…"}\nUpdates itself once a day on Wi-Fi. " +
+                    "Update now if Instagram or TikTok links stop working.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(
+                onClick = {
+                    updating = true
+                    scope.launch {
+                        val message = try {
+                            if (ytDlp.update()) "yt-dlp updated." else "yt-dlp is already up to date."
+                        } catch (t: Throwable) {
+                            ExtractException.from(t).message
+                        } finally {
+                            updating = false
+                        }
+                        ytDlpVersion = runCatching { ytDlp.version() }.getOrElse { "unknown" }
+                        snackbar.showSnackbar("$message Version: $ytDlpVersion")
+                    }
+                },
+                enabled = !updating,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (updating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Update now")
+            }
         }
     }
 }

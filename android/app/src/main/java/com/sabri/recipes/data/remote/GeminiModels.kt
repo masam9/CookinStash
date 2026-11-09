@@ -1,5 +1,7 @@
 package com.sabri.recipes.data.remote
 
+import com.sabri.recipes.data.model.AppJson
+import com.sabri.recipes.data.model.ExtractException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -9,7 +11,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Lists the Gemini models an API key can use, straight from Google (no recipe server needed). */
+/** Lists the Gemini models an API key can use, straight from Google. */
 object GeminiModels {
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -53,7 +55,7 @@ object GeminiModels {
             } catch (e: IOException) {
                 throw ExtractException("network", "Can't reach Google. Check your internet connection.")
             }
-            val page = ExtractApi.json.decodeFromString(ListResponse.serializer(), body)
+            val page = AppJson.decodeFromString(ListResponse.serializer(), body)
             page.models
                 .filter { "generateContent" in it.supportedGenerationMethods && "gemini" in it.name }
                 .mapTo(out) { Model(it.name.removePrefix("models/"), it.displayName ?: it.name.removePrefix("models/")) }

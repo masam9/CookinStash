@@ -14,8 +14,8 @@ android {
         applicationId = "com.sabri.recipes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     // Release signing comes from environment variables (GitHub Actions secrets, see SETUP.md).
@@ -36,7 +36,17 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // yt-dlp ships a native Python per ABI; release targets modern phones only to keep the APK small.
+            ndk { abiFilters += "arm64-v8a" }
         }
+        debug {
+            // x86_64 so the debug build also runs in the Android emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
+    }
+    packaging {
+        // youtubedl-android runs Python from the extracted native libs (README: extractNativeLibs="true").
+        jniLibs { useLegacyPackaging = true }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -47,6 +57,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testOptions {
+        // android.util.Log etc. return defaults in JVM unit tests instead of throwing.
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -67,17 +81,21 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("com.squareup.retrofit2:retrofit:2.11.0")
-    implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
 
+    // yt-dlp + Python for Android (GPL-3.0). No ffmpeg / aria2c artifacts on purpose (see docs/ON_DEVICE_PLAN.md).
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 }

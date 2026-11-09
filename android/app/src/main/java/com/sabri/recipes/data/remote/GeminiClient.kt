@@ -1,0 +1,358 @@
+package com.sabri.recipes.data.remote
+
+import android.util.Log
+import com.sabri.recipes.data.model.AppJson
+import com.sabri.recipes.data.model.ExtractException
+import com.sabri.recipes.data.model.IngredientDto
+import com.sabri.recipes.data.model.RecipeDto
+import com.sabri.recipes.data.model.SourceContent
+import com.sabri.recipes.data.model.SourceDto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okio.BufferedSink
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+
+/** What the model returns (port of `ExtractedRecipe` in the old backend's schemas.py). */
+@Serializable
+data class ExtractedRecipe(
+    @SerialName("is_recipe") val isRecipe: Boolean = false,
+    val title: String = "",
+    val servings: Int? = null,
+    @SerialName("prep_minutes") val prepMinutes: Int? = null,
+    @SerialName("cook_minutes") val cookMinutes: Int? = null,
+    val ingredients: List<IngredientDto> = emptyList(),
+    val steps: List<String> = emptyList(),
+    val confidence: String = "low",
+    val warnings: List<String> = emptyList(),
+) {
+    fun toRecipeDto(source: SourceDto?) = RecipeDto(
+        source = source, title = title, servings = servings, prepMinutes = prepMinutes,
+        cookMinutes = cookMinutes, ingredients = ingredients, steps = steps,
+        confidence = confidence, warnings = warnings,
+    )
+}
+
+/** The three ways of asking the AI for a recipe (port of the entry points in llm.py). */
+interface RecipeAi {
+    /** Cheap first pass: caption/description only. */
+    suspend fun extractFromText(src: SourceContent): ExtractedRecipe
+
+    /** Gemini watches public YouTube videos directly from the URL. */
+    suspend fun extractFromYoutube(src: SourceContent): ExtractedRecipe
+
+    /** A downloaded video (TikTok/Instagram): sent inline when small, via the Files API otherwise. */
+    suspend fun extractFromVideoFile(src: SourceContent, file: File): ExtractedRecipe
+}
+
+/**
+ * Gemini REST client (generateContent + Files API), using the user's own API key.
+ *
+ * [apiKey] and [model] are read for every request so a change in Settings applies immediately.
+ * The key is only ever sent in the `x-goog-api-key` header and never logged.
+ */
+class GeminiClient(
+    private val apiKey: () -> String,
+    private val model: () -> String,
+    private val baseUrl: HttpUrl = "https://generativelanguage.googleapis.com/".toHttpUrl(),
+    private val http: OkHttpClient = defaultHttpClient(),
+    private val pollIntervalMs: Long = 2_000,
+    private val processingTimeoutMs: Long = 120_000,
+    private val inlineMaxBytes: Long = INLINE_MAX_BYTES,
+) : RecipeAi {
+
+    override suspend fun extractFromText(src: SourceContent): ExtractedRecipe =
+        generate(listOf(textPart(contextText(src))))
+
+    override suspend fun extractFromYoutube(src: SourceContent): ExtractedRecipe {
+        val video = buildJsonObject { putJsonObject("fileData") { put("fileUri", src.url) } }
+        return generate(listOf(video, textPart(contextText(src))))
+    }
+
+    override suspend fun extractFromVideoFile(src: SourceContent, file: File): ExtractedRecipe {
+        val mime = videoMimeType(file)
+        if (file.length() <= inlineMaxBytes) {
+            Log.i(TAG, "sending video inline (${file.length() / 1024} KB)")
+            return generate(listOf(INLINE_PLACEHOLDER_PART, textPart(contextText(src))), inline = file to mime)
+        }
+        Log.i(TAG, "uploading video via Files API (${file.length() / 1024} KB)")
+        val key = requireKey()
+        var name: String? = null
+        try {
+            var f = upload(key, file, mime)
+            name = f.name
+            val deadline = System.currentTimeMillis() + processingTimeoutMs
+            while (f.state == "PROCESSING") {
+                if (System.currentTimeMillis() > deadline) {
+                    throw ExtractException("llm_error", "Video processing took too long.")
+                }
+                delay(pollIntervalMs)
+                f = getFile(key, f.name)
+            }
+            if (f.state == "FAILED") throw ExtractException("llm_error", "The AI couldn't process this video.")
+            val video = buildJsonObject {
+                putJsonObject("fileData") {
+                    put("mimeType", f.mimeType ?: mime)
+                    put("fileUri", f.uri)
+                }
+            }
+            return generate(listOf(video, textPart(contextText(src))))
+        } finally {
+            // Always remove the uploaded copy, even when the extraction was cancelled.
+            name?.let { n -> withContext(NonCancellable) { runCatching { deleteFile(key, n) } } }
+        }
+    }
+
+    // ── generateContent ────────────────────────────────────────────────────────
+
+    private suspend fun generate(parts: List<JsonObject>, inline: Pair<File, String>? = null): ExtractedRecipe {
+        val key = requireKey()
+        val modelName = model().trim().removePrefix("models/")
+        val body = buildJsonObject {
+            putJsonObject("systemInstruction") {
+                putJsonArray("parts") { addJsonObject { put("text", GeminiPrompt.SYSTEM) } }
+            }
+            putJsonArray("contents") {
+                addJsonObject {
+                    put("role", "user")
+                    put("parts", JsonArray(parts))
+                }
+            }
+            putJsonObject("generationConfig") {
+                put("responseMimeType", "application/json")
+                put("responseJsonSchema", RESPONSE_SCHEMA)
+            }
+        }
+        val url = baseUrl.newBuilder()
+            .addPathSegments("v1beta/models")
+            .addPathSegment("$modelName:generateContent")
+            .build()
+        val requestBody = if (inline == null) {
+            AppJson.encodeToString(JsonObject.serializer(), body).toRequestBody(JSON)
+        } else {
+            InlineVideoBody(AppJson.encodeToString(JsonObject.serializer(), body), inline.first, inline.second)
+        }
+        val request = Request.Builder().url(url).header("x-goog-api-key", key).post(requestBody).build()
+        val text = call(request, modelName).use { resp -> resp.body?.string().orEmpty() }
+        return parseRecipe(text)
+    }
+
+    private fun parseRecipe(responseText: String): ExtractedRecipe {
+        val root = runCatching { AppJson.parseToJsonElement(responseText).jsonObject }.getOrNull()
+            ?: throw ExtractException("llm_error", "The AI returned an unexpected answer. Try again.")
+        val candidate = (root["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
+        val parts = ((candidate?.get("content") as? JsonObject)?.get("parts") as? JsonArray).orEmpty()
+        val answer = parts.mapNotNull { p ->
+            val o = p as? JsonObject ?: return@mapNotNull null
+            if ((o["thought"] as? JsonPrimitive)?.booleanOrNull == true) null
+            else (o["text"] as? JsonPrimitive)?.contentOrNull
+        }.joinToString("")
+        if (answer.isBlank()) {
+            throw ExtractException("llm_error", "The AI returned no result (possibly blocked by safety filters).")
+        }
+        return runCatching { AppJson.decodeFromString(ExtractedRecipe.serializer(), answer) }.getOrElse {
+            throw ExtractException("llm_error", "The AI returned an unexpected answer. Try again.")
+        }
+    }
+
+    // ── Files API (resumable upload) ───────────────────────────────────────────
+
+    @Serializable
+    private data class GeminiFile(
+        val name: String,
+        val uri: String = "",
+        val mimeType: String? = null,
+        val state: String = "PROCESSING",
+    )
+
+    @Serializable
+    private data class UploadResponse(val file: GeminiFile)
+
+    private suspend fun upload(key: String, file: File, mime: String): GeminiFile {
+        val start = Request.Builder()
+            .url(baseUrl.newBuilder().addPathSegments("upload/v1beta/files").build())
+            .header("x-goog-api-key", key)
+            .header("X-Goog-Upload-Protocol", "resumable")
+            .header("X-Goog-Upload-Command", "start")
+            .header("X-Goog-Upload-Header-Content-Length", file.length().toString())
+            .header("X-Goog-Upload-Header-Content-Type", mime)
+            .post("""{"file": {"display_name": "recipe-video"}}""".toRequestBody(JSON))
+            .build()
+        val uploadUrl = call(start).use { it.header("X-Goog-Upload-URL") }
+            ?: throw ExtractException("llm_error", "Video upload failed (no upload URL).")
+        val send = Request.Builder()
+            .url(uploadUrl)
+            .header("x-goog-api-key", key)
+            .header("X-Goog-Upload-Offset", "0")
+            .header("X-Goog-Upload-Command", "upload, finalize")
+            .post(file.asRequestBody(mime.toMediaType()))
+            .build()
+        val text = call(send).use { it.body?.string().orEmpty() }
+        return runCatching { AppJson.decodeFromString(UploadResponse.serializer(), text).file }.getOrElse {
+            throw ExtractException("llm_error", "Video upload failed (unexpected answer).")
+        }
+    }
+
+    private suspend fun getFile(key: String, name: String): GeminiFile {
+        val req = Request.Builder().url(fileUrl(name)).header("x-goog-api-key", key).get().build()
+        val text = call(req).use { it.body?.string().orEmpty() }
+        return runCatching { AppJson.decodeFromString(GeminiFile.serializer(), text) }.getOrElse {
+            throw ExtractException("llm_error", "Couldn't check the uploaded video.")
+        }
+    }
+
+    private suspend fun deleteFile(key: String, name: String) {
+        val req = Request.Builder().url(fileUrl(name)).header("x-goog-api-key", key).delete().build()
+        call(req).close()
+    }
+
+    /** `files/abc123` → https://…/v1beta/files/abc123 */
+    private fun fileUrl(name: String) = baseUrl.newBuilder().addPathSegment("v1beta").addPathSegments(name).build()
+
+    // ── HTTP + errors ──────────────────────────────────────────────────────────
+
+    private fun requireKey(): String =
+        apiKey().filterNot { it.isWhitespace() }.ifEmpty {
+            throw ExtractException("no_api_key", "Add your Gemini API key in Settings.")
+        }
+
+    /** Executes [request] and returns the successful response, or throws a mapped [ExtractException]. */
+    private suspend fun call(request: Request, modelName: String = model()): Response {
+        val response = try {
+            withContext(Dispatchers.IO) { http.newCall(request).execute() }
+        } catch (e: IOException) {
+            throw ExtractException("network", "Can't reach Gemini. Check your internet connection.")
+        }
+        if (response.isSuccessful) return response
+        val body = response.use { it.body?.string().orEmpty() }
+        throw mapError(response.code, body, modelName)
+    }
+
+    companion object {
+        private const val TAG = "Gemini"
+        private val JSON: MediaType = "application/json".toMediaType()
+
+        /** Videos up to this size are sent inline (base64 grows them by a third, staying under ~20 MB). */
+        const val INLINE_MAX_BYTES = 15L * 1000 * 1000
+
+        private val RESPONSE_SCHEMA: JsonElement by lazy { AppJson.parseToJsonElement(GeminiPrompt.RESPONSE_SCHEMA) }
+
+        private const val INLINE_MARKER = "__INLINE_VIDEO_DATA__"
+        private val INLINE_PLACEHOLDER_PART = buildJsonObject {
+            putJsonObject("inlineData") {
+                put("mimeType", INLINE_MARKER)
+                put("data", INLINE_MARKER)
+            }
+        }
+
+        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS) // uploads
+            .build()
+
+        private fun textPart(text: String) = buildJsonObject { put("text", text) }
+
+        /** Port of `_context_text`. */
+        internal fun contextText(src: SourceContent): String = buildList {
+            add("Platform: ${src.platform}")
+            src.author?.let { add("Author: $it") }
+            src.title?.let { add("Title: $it") }
+            add("Caption / description:\n${src.description.ifEmpty { "(empty)" }}")
+        }.joinToString("\n\n")
+
+        internal fun videoMimeType(file: File): String = when (file.extension.lowercase()) {
+            "webm" -> "video/webm"
+            "mov" -> "video/quicktime"
+            "3gp" -> "video/3gpp"
+            else -> "video/mp4"
+        }
+
+        /** Same mapping as `_generate` in llm.py, plus the HTTP codes the REST API uses directly. */
+        internal fun mapError(code: Int, body: String, modelName: String): ExtractException {
+            val error = runCatching {
+                AppJson.parseToJsonElement(body).jsonObject["error"] as? JsonObject
+            }.getOrNull()
+            val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val keyProblem = "API key" in message || "API_KEY" in body
+            return when {
+                code == 429 -> ExtractException("busy", "AI rate limit reached (free tier). Wait a minute and try again.")
+                code == 401 || code == 403 || (code == 400 && keyProblem) ->
+                    ExtractException("bad_api_key", "The Gemini API key was rejected.")
+                code == 404 -> ExtractException(
+                    "bad_model", "Gemini model \"$modelName\" wasn't found. Pick another model in Settings.",
+                )
+                code >= 500 -> ExtractException("llm_error", "AI service error ($code). Try again.")
+                else -> ExtractException("llm_error", "AI request failed ($code): ${message.ifEmpty { "unknown error" }}")
+            }
+        }
+    }
+
+    /**
+     * Request body with the video base64-encoded straight from disk into the JSON, so a 15 MB video
+     * never sits in memory as a 20 MB string.
+     */
+    private class InlineVideoBody(json: String, private val file: File, private val mime: String) : RequestBody() {
+        private val beforeMime: String
+        private val betweenMimeAndData: String
+        private val afterData: String
+
+        init {
+            val mimeAt = json.indexOf(INLINE_MARKER)
+            val dataAt = json.indexOf(INLINE_MARKER, mimeAt + INLINE_MARKER.length)
+            check(mimeAt >= 0 && dataAt > mimeAt)
+            beforeMime = json.substring(0, mimeAt)
+            betweenMimeAndData = json.substring(mimeAt + INLINE_MARKER.length, dataAt)
+            afterData = json.substring(dataAt + INLINE_MARKER.length)
+        }
+
+        override fun contentType() = JSON
+
+        override fun contentLength(): Long {
+            val base64Length = (file.length() + 2) / 3 * 4
+            return beforeMime.utf8Size() + mime.utf8Size() + betweenMimeAndData.utf8Size() + base64Length +
+                afterData.utf8Size()
+        }
+
+        override fun writeTo(sink: BufferedSink) {
+            sink.writeUtf8(beforeMime).writeUtf8(mime).writeUtf8(betweenMimeAndData)
+            val notClosing = object : OutputStream() {
+                override fun write(b: Int) { sink.writeByte(b) }
+                override fun write(b: ByteArray, off: Int, len: Int) { sink.write(b, off, len) }
+            }
+            Base64.getEncoder().wrap(notClosing).use { encoder -> file.inputStream().use { it.copyTo(encoder) } }
+            sink.writeUtf8(afterData)
+        }
+
+        private fun String.utf8Size(): Long = toByteArray(Charsets.UTF_8).size.toLong()
+    }
+}

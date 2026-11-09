@@ -1,18 +1,26 @@
 package com.sabri.recipes
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import com.sabri.recipes.ui.AppNavHost
+import com.sabri.recipes.ui.LaunchRequest
 import com.sabri.recipes.ui.theme.RecipeTheme
+import com.sabri.recipes.work.Notifications
 
 class MainActivity : ComponentActivity() {
 
-    /** Text received from the share sheet; consumed by the nav host once handled. */
-    private val sharedText = mutableStateOf<String?>(null)
+    /** A share or notification tap; consumed by the nav host once handled. */
+    private val launch = mutableStateOf<LaunchRequest?>(null)
+
+    // The answer doesn't matter here: without the permission the import still works, just silently.
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -21,8 +29,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             RecipeTheme {
                 AppNavHost(
-                    sharedText = sharedText.value,
-                    onSharedTextHandled = { sharedText.value = null },
+                    launch = launch.value,
+                    onLaunchHandled = { launch.value = null },
                 )
             }
         }
@@ -34,8 +42,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText.value = it }
+        if (intent == null) return
+        val recipeId = intent.getLongExtra(Notifications.EXTRA_OPEN_RECIPE, -1L)
+        val prefill = intent.getStringExtra(Notifications.EXTRA_PREFILL_LINK)
+        when {
+            intent.action == Intent.ACTION_SEND && intent.type == "text/plain" ->
+                intent.getStringExtra(Intent.EXTRA_TEXT)?.let {
+                    launch.value = LaunchRequest.Share(it)
+                    askForNotificationsOnce()
+                }
+            recipeId > 0 -> launch.value = LaunchRequest.OpenRecipe(recipeId)
+            prefill != null -> launch.value = LaunchRequest.PrefillLink(prefill)
         }
+    }
+
+    /** Android 13+: ask at the first share, so "Recipe ready" can reach the user after they leave the app. */
+    private fun askForNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || Notifications.canPost(this)) return
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)) return
+        prefs.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, true).apply()
+        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private companion object {
+        const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
     }
 }

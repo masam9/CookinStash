@@ -106,6 +106,16 @@ jobs:
           sha256sum "$out" > "$out.sha256"
           echo "file=android/$out" >> "$GITHUB_OUTPUT"
           cat "$out.sha256"
+          size=$(stat -c %s "$out")
+          echo "APK size: $size bytes"
+          {
+            echo "### $out"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| APK size | $(numfmt --to=si --suffix=B "$size") ($size bytes) |"
+            echo "| Native ABIs | $(unzip -l "$out" | sed -n 's#.* lib/\([^/]*\)/.*#\1#p' | sort -u | paste -sd ' ') |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:

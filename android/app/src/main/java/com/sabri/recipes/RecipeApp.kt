@@ -1,13 +1,54 @@
 package com.sabri.recipes
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
+import com.sabri.recipes.data.LocalExtractor
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.db.AppDatabase
+import com.sabri.recipes.data.local.YtDlp
+import com.sabri.recipes.data.remote.GeminiClient
+import com.sabri.recipes.work.Notifications
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Manual dependency container; screens grab what they need from here. */
 class RecipeApp : Application() {
+    /** Lives as long as the process; for background work that isn't tied to a screen. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val settings by lazy { Settings(this) }
     val database by lazy { AppDatabase.build(this) }
-    val repository by lazy { RecipeRepository(database, settings) }
+    val ytDlp by lazy { YtDlp(this) }
+    val gemini by lazy { GeminiClient(apiKey = { settings.geminiApiKey }, model = { settings.effectiveModel }) }
+    val extractor by lazy { LocalExtractor(ytDlp, gemini, cacheDir) }
+    val repository by lazy { RecipeRepository(database, extractor) }
+
+    @Volatile private var startedActivities = 0
+
+    /** True while one of the app's screens is visible. */
+    val isInForeground: Boolean get() = startedActivities > 0
+
+    override fun onCreate() {
+        super.onCreate()
+        Notifications.createChannels(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) { startedActivities++ }
+            override fun onActivityStopped(activity: Activity) { startedActivities-- }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+        // Unpacking Python + yt-dlp takes a few seconds the first time; do it before the first share.
+        // Then keep yt-dlp current (at most daily, Wi-Fi only); sites change and break older versions.
+        appScope.launch {
+            runCatching { ytDlp.init() }
+            ytDlp.autoUpdateIfDue()
+        }
+    }
 }

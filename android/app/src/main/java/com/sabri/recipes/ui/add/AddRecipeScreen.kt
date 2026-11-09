@@ -41,10 +41,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.work.WorkInfo
+import com.sabri.recipes.RecipeApp
 import com.sabri.recipes.data.RecipeRepository
-import com.sabri.recipes.data.remote.ExtractException
+import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.domain.UrlParser
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.work.ExtractWork
+import com.sabri.recipes.work.ExtractWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -56,11 +61,32 @@ sealed interface AddState {
     data class Failed(val code: String, val message: String) : AddState
 }
 
-class AddViewModel(private val repo: RecipeRepository) : ViewModel() {
+class AddViewModel(private val app: RecipeApp) : ViewModel() {
+    private val repo: RecipeRepository = app.repository
     val state = MutableStateFlow<AddState>(AddState.Idle)
     private var job: Job? = null
 
-    fun importLink(text: String) = launchImport { repo.existingFor(text) ?: repo.importFromLink(text) }
+    /**
+     * Links run in [ExtractWorker], so the import survives leaving the app; this screen just watches
+     * the result while it's open.
+     */
+    fun importLink(text: String) = launchImport {
+        repo.existingFor(text) ?: run {
+            val run = ExtractWork.enqueue(app, text)
+            val info = ExtractWork.awaitResult(app, run)
+            val id = info.outputData.getLong(ExtractWorker.KEY_RECIPE_ID, 0L)
+            if (info.state == WorkInfo.State.SUCCEEDED && id > 0) {
+                id
+            } else {
+                throw ExtractException(
+                    info.outputData.getString(ExtractWorker.KEY_ERROR_CODE) ?: "cancelled",
+                    info.outputData.getString(ExtractWorker.KEY_ERROR_MESSAGE) ?: "The import was stopped. Try again.",
+                )
+            }
+        }
+    }
+
+    /** Pasted text is quick, so it runs right here. */
     fun importText(text: String, url: String?) = launchImport { repo.importFromText(text, url) }
 
     private fun launchImport(block: suspend () -> Long) {
@@ -69,7 +95,10 @@ class AddViewModel(private val repo: RecipeRepository) : ViewModel() {
             state.value = AddState.Working
             state.value = try {
                 AddState.Done(block())
-            } catch (e: ExtractException) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val e = ExtractException.from(t)
                 AddState.Failed(e.code, e.message)
             }
         }
@@ -82,13 +111,14 @@ class AddViewModel(private val repo: RecipeRepository) : ViewModel() {
 @Composable
 fun AddRecipeScreen(
     initialText: String?,
+    autoStart: Boolean,
     onBack: () -> Unit,
     onImported: (Long) -> Unit,
     onManual: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    val repo = appContainer().repository
-    val vm: AddViewModel = viewModel { AddViewModel(repo) }
+    val app = appContainer()
+    val vm: AddViewModel = viewModel { AddViewModel(app) }
     val state by vm.state.collectAsState()
     val context = LocalContext.current
 
@@ -96,9 +126,10 @@ fun AddRecipeScreen(
     var pasteMode by rememberSaveable { mutableStateOf(false) }
     var caption by rememberSaveable { mutableStateOf("") }
 
-    // Shared from another app: start right away.
+    // Shared from another app: start right away. (Opened from a "Couldn't get the recipe"
+    // notification: the link is only filled in.)
     LaunchedEffect(initialText) {
-        if (!initialText.isNullOrBlank()) vm.importLink(initialText)
+        if (autoStart && !initialText.isNullOrBlank()) vm.importLink(initialText)
     }
     // Opened manually: offer a link from the clipboard.
     LaunchedEffect(Unit) {
@@ -194,7 +225,8 @@ private fun ErrorCard(failure: AddState.Failed, onRetry: () -> Unit, onPaste: ()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRetry) { Text("Retry") }
                 when (failure.code) {
-                    "network" -> OutlinedButton(onClick = onSettings) { Text("Settings") }
+                    "no_api_key", "bad_api_key", "bad_model" -> OutlinedButton(onClick = onSettings) { Text("Settings") }
+                    "network" -> Unit // pasting text needs the internet too; Retry is the way out
                     else -> OutlinedButton(onClick = onPaste) { Text("Paste text") }
                 }
             }
