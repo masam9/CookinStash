@@ -3,6 +3,38 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [0.3.0] - 2026-11-09
+
+### New
+- **No server or PC needed any more.** CookinStash now reads the post and asks Gemini right on your
+  phone. The "Recipe server" and "App token" settings are gone; all you need is your Gemini API key
+  in Settings.
+- **Keeps working when you leave the app.** Share a video, go straight back to TikTok or Instagram,
+  and a notification tells you when the recipe is ready (tap it to open the recipe). If it fails, the
+  notification says why, and tapping it opens *Add recipe* with the link filled in.
+- **yt-dlp updates itself** (the part that reads Instagram/TikTok/YouTube posts): at most once a
+  day on Wi-Fi, and once more automatically if a post can't be read. *Settings → Video reader*
+  shows the version and has an **Update now** button.
+- Faster for TikTok/Instagram: the video download starts while the caption is still being read.
+
+### Changed
+- **Bigger app:** about 27 MB instead of 7 MB, because yt-dlp and Python now come with it.
+- **64-bit phones only** (arm64). Practically every phone from the last years is fine.
+- When the AI has to watch a TikTok/Instagram video, your phone downloads a small copy (at most
+  80 MB, 480p preferred) and sends it to Gemini, using mobile data if you're not on Wi-Fi. It's deleted
+  right afterwards.
+- **Some videos can't be read any more** because they only exist as separate video and audio streams,
+  which the app can't merge. You get a clear error and can use **Paste text** or **Type it myself**.
+  YouTube isn't affected.
+- On Android 13+ the app asks once, at your first share, whether it may show notifications.
+
+### Install
+1. Download `cookinstash-v0.3.0.apk` below on your phone and open it. It installs over v0.2.0 and
+   keeps your recipes, categories and Gemini key.
+2. Check **⋮ → Settings**: your Gemini key should still be there. The old server settings are
+   removed automatically.
+3. You can stop the recipe server on your computer; it isn't used any more.
+
 ## [0.2.0] - 2026-11-06
 
 ### New

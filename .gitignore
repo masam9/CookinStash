@@ -1,12 +1,3 @@
-# Secrets: never commit
-.env
-*.env
-!.env.example
-
-# Python
-.venv/
-__pycache__/
-
 # Android / Gradle
 .gradle/
 build/

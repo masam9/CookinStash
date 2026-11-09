@@ -1,5 +1,9 @@
 # CookinStash: Android App Plan
 
+> **v0.3.0:** the backend part of this plan (the Python recipe server) was replaced by on-device
+> extraction: yt-dlp and the Gemini calls now run in the app. See [ON_DEVICE_PLAN.md](ON_DEVICE_PLAN.md).
+> The server is still in the git history at tag `v0.2.0`.
+
 > Original planning document. The AI provider was later switched from Claude to Gemini (multimodal, free tier), which also covers the "recipe only spoken in the video" case.
 
 ## Context
