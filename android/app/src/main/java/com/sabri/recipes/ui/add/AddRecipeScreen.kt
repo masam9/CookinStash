@@ -42,7 +42,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sabri.recipes.data.RecipeRepository
-import com.sabri.recipes.data.remote.ExtractException
+import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.domain.UrlParser
 import com.sabri.recipes.ui.appContainer
 import kotlinx.coroutines.Job
@@ -194,7 +194,8 @@ private fun ErrorCard(failure: AddState.Failed, onRetry: () -> Unit, onPaste: ()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRetry) { Text("Retry") }
                 when (failure.code) {
-                    "network" -> OutlinedButton(onClick = onSettings) { Text("Settings") }
+                    "no_api_key", "bad_api_key", "bad_model" -> OutlinedButton(onClick = onSettings) { Text("Settings") }
+                    "network" -> Unit // pasting text needs the internet too; Retry is the way out
                     else -> OutlinedButton(onClick = onPaste) { Text("Paste text") }
                 }
             }

@@ -1,7 +1,12 @@
 package com.sabri.recipes.data.remote
 
 import android.util.Log
+import com.sabri.recipes.data.model.AppJson
+import com.sabri.recipes.data.model.ExtractException
+import com.sabri.recipes.data.model.IngredientDto
+import com.sabri.recipes.data.model.RecipeDto
 import com.sabri.recipes.data.model.SourceContent
+import com.sabri.recipes.data.model.SourceDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -152,9 +157,9 @@ class GeminiClient(
             .addPathSegment("$modelName:generateContent")
             .build()
         val requestBody = if (inline == null) {
-            ExtractApi.json.encodeToString(JsonObject.serializer(), body).toRequestBody(JSON)
+            AppJson.encodeToString(JsonObject.serializer(), body).toRequestBody(JSON)
         } else {
-            InlineVideoBody(ExtractApi.json.encodeToString(JsonObject.serializer(), body), inline.first, inline.second)
+            InlineVideoBody(AppJson.encodeToString(JsonObject.serializer(), body), inline.first, inline.second)
         }
         val request = Request.Builder().url(url).header("x-goog-api-key", key).post(requestBody).build()
         val text = call(request, modelName).use { resp -> resp.body?.string().orEmpty() }
@@ -162,7 +167,7 @@ class GeminiClient(
     }
 
     private fun parseRecipe(responseText: String): ExtractedRecipe {
-        val root = runCatching { ExtractApi.json.parseToJsonElement(responseText).jsonObject }.getOrNull()
+        val root = runCatching { AppJson.parseToJsonElement(responseText).jsonObject }.getOrNull()
             ?: throw ExtractException("llm_error", "The AI returned an unexpected answer. Try again.")
         val candidate = (root["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
         val parts = ((candidate?.get("content") as? JsonObject)?.get("parts") as? JsonArray).orEmpty()
@@ -174,7 +179,7 @@ class GeminiClient(
         if (answer.isBlank()) {
             throw ExtractException("llm_error", "The AI returned no result (possibly blocked by safety filters).")
         }
-        return runCatching { ExtractApi.json.decodeFromString(ExtractedRecipe.serializer(), answer) }.getOrElse {
+        return runCatching { AppJson.decodeFromString(ExtractedRecipe.serializer(), answer) }.getOrElse {
             throw ExtractException("llm_error", "The AI returned an unexpected answer. Try again.")
         }
     }
@@ -212,7 +217,7 @@ class GeminiClient(
             .post(file.asRequestBody(mime.toMediaType()))
             .build()
         val text = call(send).use { it.body?.string().orEmpty() }
-        return runCatching { ExtractApi.json.decodeFromString(UploadResponse.serializer(), text).file }.getOrElse {
+        return runCatching { AppJson.decodeFromString(UploadResponse.serializer(), text).file }.getOrElse {
             throw ExtractException("llm_error", "Video upload failed (unexpected answer).")
         }
     }
@@ -220,7 +225,7 @@ class GeminiClient(
     private suspend fun getFile(key: String, name: String): GeminiFile {
         val req = Request.Builder().url(fileUrl(name)).header("x-goog-api-key", key).get().build()
         val text = call(req).use { it.body?.string().orEmpty() }
-        return runCatching { ExtractApi.json.decodeFromString(GeminiFile.serializer(), text) }.getOrElse {
+        return runCatching { AppJson.decodeFromString(GeminiFile.serializer(), text) }.getOrElse {
             throw ExtractException("llm_error", "Couldn't check the uploaded video.")
         }
     }
@@ -259,7 +264,7 @@ class GeminiClient(
         /** Videos up to this size are sent inline (base64 grows them by a third, staying under ~20 MB). */
         const val INLINE_MAX_BYTES = 15L * 1000 * 1000
 
-        private val RESPONSE_SCHEMA: JsonElement by lazy { ExtractApi.json.parseToJsonElement(GeminiPrompt.RESPONSE_SCHEMA) }
+        private val RESPONSE_SCHEMA: JsonElement by lazy { AppJson.parseToJsonElement(GeminiPrompt.RESPONSE_SCHEMA) }
 
         private const val INLINE_MARKER = "__INLINE_VIDEO_DATA__"
         private val INLINE_PLACEHOLDER_PART = buildJsonObject {
@@ -295,7 +300,7 @@ class GeminiClient(
         /** Same mapping as `_generate` in llm.py, plus the HTTP codes the REST API uses directly. */
         internal fun mapError(code: Int, body: String, modelName: String): ExtractException {
             val error = runCatching {
-                ExtractApi.json.parseToJsonElement(body).jsonObject["error"] as? JsonObject
+                AppJson.parseToJsonElement(body).jsonObject["error"] as? JsonObject
             }.getOrNull()
             val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty()
             val keyProblem = "API key" in message || "API_KEY" in body

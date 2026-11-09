@@ -3,7 +3,7 @@ package com.sabri.recipes.data.local
 import android.content.Context
 import android.util.Log
 import com.sabri.recipes.data.model.SourceContent
-import com.sabri.recipes.data.remote.ExtractException
+import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.domain.UrlParser
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException

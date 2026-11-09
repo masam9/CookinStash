@@ -1,0 +1,129 @@
+package com.sabri.recipes.data
+
+import android.util.Log
+import com.sabri.recipes.data.local.PostReader
+import com.sabri.recipes.data.model.ExtractException
+import com.sabri.recipes.data.model.RecipeDto
+import com.sabri.recipes.data.model.SourceContent
+import com.sabri.recipes.data.model.SourceDto
+import com.sabri.recipes.data.remote.ExtractedRecipe
+import com.sabri.recipes.data.remote.RecipeAi
+import com.sabri.recipes.domain.UrlParser
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+/**
+ * Turns a shared link into a recipe, entirely on the phone (port of the old backend's main.py).
+ *
+ * 1. Read the caption with yt-dlp (fast, cheap) and ask Gemini.
+ * 2. Not good enough? Let Gemini watch the video: YouTube by URL, TikTok/Instagram as a downloaded
+ *    file. For those the download already starts in parallel with step 1.
+ */
+class LocalExtractor(
+    private val reader: PostReader,
+    private val ai: RecipeAi,
+    private val cacheDir: File,
+    private val log: (String) -> Unit = { Log.i(TAG, it) },
+) {
+    suspend fun extract(sharedText: String): RecipeDto = coroutineScope {
+        val started = now()
+        val url = UrlParser.findUrl(sharedText)?.let(UrlParser::cleanUrl)
+            ?: throw ExtractException("fetch_failed", "No link found in the shared text.")
+
+        val src = timed("yt-dlp info") { reader.info(url) }
+        val workDir = File(cacheDir, "extract-${UUID.randomUUID()}")
+        var download: Deferred<Result<File>>? = null
+        try {
+            // TikTok/Instagram: start downloading while the caption is being read; cancelled if not needed.
+            if (src.platform != "youtube") {
+                download = async {
+                    runCatching { timed("download") { reader.downloadVideo(src.url, workDir) } }
+                }
+            }
+
+            var recipe = timed("caption pass") { ai.extractFromText(src) }
+            log("caption pass: is_recipe=${recipe.isRecipe} ingredients=${recipe.ingredients.size} confidence=${recipe.confidence}")
+
+            if (goodEnough(recipe)) {
+                download?.cancelAndJoin()
+            } else {
+                log("caption not enough, watching the video (${src.platform})")
+                if (download == null) {
+                    recipe = timed("video pass (YouTube URL)") { ai.extractFromYoutube(src) }
+                } else {
+                    val file = download.await().getOrElse { e ->
+                        log("video download failed: ${(e as? ExtractException)?.message ?: e.javaClass.simpleName}")
+                        if (!recipe.isRecipe) {
+                            throw ExtractException(
+                                "no_recipe_in_text",
+                                "No recipe in the caption and the video couldn't be downloaded. " +
+                                    "You can paste the recipe text instead.",
+                            )
+                        }
+                        null
+                    }
+                    if (file != null) {
+                        recipe = timed("video pass (${file.length() / 1024} KB)") { ai.extractFromVideoFile(src, file) }
+                    }
+                }
+            }
+
+            if (!recipe.isRecipe) {
+                throw ExtractException(
+                    "no_recipe",
+                    "Couldn't find a recipe in this post. You can paste the recipe text instead.",
+                )
+            }
+            log("total: ${now() - started} ms")
+            recipe.toRecipeDto(SourceDto(src.platform, src.url, src.author, src.thumbnail))
+        } finally {
+            // Make sure yt-dlp has stopped writing before the folder (and the video) is deleted.
+            withContext(NonCancellable) {
+                download?.cancelAndJoin()
+                workDir.deleteRecursively()
+            }
+        }
+    }
+
+    /** Fallback when the link can't be read: the user pastes the caption / recipe text. */
+    suspend fun extractText(text: String): RecipeDto {
+        val trimmed = text.trim()
+        if (trimmed.length > MAX_TEXT) {
+            throw ExtractException("text_too_long", "That text is too long (max 20,000 characters).")
+        }
+        if (trimmed.length < MIN_TEXT) {
+            throw ExtractException("no_recipe_in_text", "Couldn't find a recipe in that text.")
+        }
+        val src = SourceContent(platform = "other", url = "", title = null, description = trimmed, author = null, thumbnail = null)
+        val recipe = timed("text pass") { ai.extractFromText(src) }
+        if (!recipe.isRecipe) throw ExtractException("no_recipe_in_text", "Couldn't find a recipe in that text.")
+        return recipe.toRecipeDto(null)
+    }
+
+    private suspend fun <T> timed(step: String, block: suspend () -> T): T {
+        val t0 = now()
+        try {
+            return block()
+        } finally {
+            log("$step: ${now() - t0} ms")
+        }
+    }
+
+    private fun now() = System.currentTimeMillis()
+
+    companion object {
+        private const val TAG = "Extract"
+        private const val MIN_TEXT = 10 // same limits as the backend's ExtractTextRequest
+        private const val MAX_TEXT = 20_000
+
+        /** Same rule as `_good_enough` in main.py. */
+        fun goodEnough(r: ExtractedRecipe): Boolean =
+            r.isRecipe && r.ingredients.size >= 2 && r.confidence != "low"
+    }
+}

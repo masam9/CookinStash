@@ -1,10 +1,12 @@
 package com.sabri.recipes
 
 import android.app.Application
+import com.sabri.recipes.data.LocalExtractor
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.db.AppDatabase
 import com.sabri.recipes.data.local.YtDlp
+import com.sabri.recipes.data.remote.GeminiClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,7 +20,9 @@ class RecipeApp : Application() {
     val settings by lazy { Settings(this) }
     val database by lazy { AppDatabase.build(this) }
     val ytDlp by lazy { YtDlp(this) }
-    val repository by lazy { RecipeRepository(database, settings) }
+    val gemini by lazy { GeminiClient(apiKey = { settings.geminiApiKey }, model = { settings.effectiveModel }) }
+    val extractor by lazy { LocalExtractor(ytDlp, gemini, cacheDir) }
+    val repository by lazy { RecipeRepository(database, extractor) }
 
     override fun onCreate() {
         super.onCreate()

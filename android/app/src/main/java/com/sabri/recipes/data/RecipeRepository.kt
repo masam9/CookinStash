@@ -5,21 +5,17 @@ import com.sabri.recipes.data.db.CategoryEntity
 import com.sabri.recipes.data.db.IngredientEntity
 import com.sabri.recipes.data.db.RecipeEntity
 import com.sabri.recipes.data.db.RecipeWithDetails
-import com.sabri.recipes.data.remote.ExtractApi
-import com.sabri.recipes.data.remote.ExtractRequest
-import com.sabri.recipes.data.remote.ExtractTextRequest
-import com.sabri.recipes.data.remote.RecipeDto
+import com.sabri.recipes.data.model.ExtractException
+import com.sabri.recipes.data.model.RecipeDto
 import com.sabri.recipes.domain.UrlParser
 import kotlinx.coroutines.flow.Flow
 
 class RecipeRepository(
     private val db: AppDatabase,
-    private val settings: Settings,
+    private val extractor: LocalExtractor,
 ) {
     private val recipes = db.recipeDao()
     private val categories = db.categoryDao()
-
-    private fun api() = ExtractApi.create(settings.serverUrl, settings.appToken, settings.geminiApiKey, settings.geminiModel)
 
     fun observeRecipes(categoryId: Long?, query: String): Flow<List<RecipeWithDetails>> =
         recipes.observeRecipes(categoryId, query.trim())
@@ -29,15 +25,17 @@ class RecipeRepository(
     fun observeCategories(): Flow<List<CategoryEntity>> = categories.observeAll()
 
     /** Returns the id of an already-saved recipe for this link, if any. */
-    suspend fun existingFor(sharedText: String): Long? =
-        UrlParser.findUrl(sharedText)?.let { recipes.findIdBySourceUrl(it) }
+    suspend fun existingFor(sharedText: String): Long? {
+        val url = UrlParser.findUrl(sharedText) ?: return null
+        return recipes.findIdBySourceUrl(UrlParser.cleanUrl(url)) ?: recipes.findIdBySourceUrl(url)
+    }
 
-    /** Calls the backend and saves the result. Returns the new recipe id. Throws ExtractException. */
+    /** Extracts the recipe on the phone and saves it. Returns the new recipe id. Throws ExtractException. */
     suspend fun importFromLink(sharedText: String): Long {
         val dto = try {
-            api().extract(ExtractRequest(sharedText))
+            extractor.extract(sharedText)
         } catch (t: Throwable) {
-            throw ExtractApi.toUserError(t)
+            throw ExtractException.from(t)
         }
         dto.source?.url?.let { url -> recipes.findIdBySourceUrl(url)?.let { return it } }
         return save(dto, originalUrl = UrlParser.findUrl(sharedText))
@@ -46,9 +44,9 @@ class RecipeRepository(
     /** Fallback: the user pastes the caption/recipe text themselves. */
     suspend fun importFromText(text: String, sourceUrl: String?): Long {
         val dto = try {
-            api().extractText(ExtractTextRequest(text))
+            extractor.extractText(text)
         } catch (t: Throwable) {
-            throw ExtractApi.toUserError(t)
+            throw ExtractException.from(t)
         }
         return save(dto, originalUrl = sourceUrl)
     }
