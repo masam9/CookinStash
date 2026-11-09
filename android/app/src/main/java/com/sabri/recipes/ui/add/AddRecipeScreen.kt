@@ -72,8 +72,8 @@ class AddViewModel(private val app: RecipeApp) : ViewModel() {
      */
     fun importLink(text: String) = launchImport {
         repo.existingFor(text) ?: run {
-            val name = ExtractWork.enqueue(app, text)
-            val info = ExtractWork.awaitResult(app, name)
+            val run = ExtractWork.enqueue(app, text)
+            val info = ExtractWork.awaitResult(app, run)
             val id = info.outputData.getLong(ExtractWorker.KEY_RECIPE_ID, 0L)
             if (info.state == WorkInfo.State.SUCCEEDED && id > 0) {
                 id

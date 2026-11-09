@@ -17,9 +17,9 @@ import androidx.work.workDataOf
 import com.sabri.recipes.RecipeApp
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.domain.UrlParser
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.mapNotNull
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -85,34 +85,37 @@ class ExtractWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 object ExtractWork {
     private val watched: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** The run to wait for: its unique [name] (one per link) and its exact [id]. */
+    data class Run(val name: String, val id: UUID)
+
     fun uniqueName(sharedText: String): String =
         "extract:" + (UrlParser.findUrl(sharedText)?.let(UrlParser::cleanUrl) ?: sharedText.trim())
 
-    /** Starts the import (or joins one already running for the same link). Returns the unique work name. */
-    suspend fun enqueue(context: Context, sharedText: String): String {
+    /** Starts the import, or joins the one already running for the same link. */
+    suspend fun enqueue(context: Context, sharedText: String): Run {
+        val wm = WorkManager.getInstance(context)
         val name = uniqueName(sharedText)
         val request = OneTimeWorkRequestBuilder<ExtractWorker>()
             .setInputData(workDataOf(ExtractWorker.KEY_TEXT to sharedText, ExtractWorker.KEY_NAME to name))
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
-        // KEEP: if this link is already being imported, don't start a second run; finished runs are replaced.
-        WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request).await()
-        return name
+        // KEEP: if this link is already being imported, don't start a second run.
+        wm.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request).await()
+        // Watch the run that's actually going: the one kept by KEEP, otherwise ours. Never an old
+        // finished run of the same link (that would show its stale result).
+        val running = wm.getWorkInfosForUniqueWork(name).await().firstOrNull { !it.state.isFinished }
+        return Run(name, running?.id ?: request.id)
     }
 
-    /** The run for [name], as it changes. */
-    fun observe(context: Context, name: String): Flow<WorkInfo> =
-        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(name).mapNotNull { infos ->
-            infos.lastOrNull { it.state != WorkInfo.State.CANCELLED } ?: infos.lastOrNull()
-        }
-
-    /** Waits for the run to finish while marking it as watched (so the worker skips its notification). */
-    suspend fun awaitResult(context: Context, name: String): WorkInfo {
-        watched.add(name)
+    /** Waits for [run] to finish while marking it as watched (so the worker skips its notification). */
+    suspend fun awaitResult(context: Context, run: Run): WorkInfo {
+        watched.add(run.name)
         try {
-            return observe(context, name).first { it.state.isFinished }
+            return WorkManager.getInstance(context).getWorkInfoByIdFlow(run.id)
+                .filterNotNull()
+                .first { it.state.isFinished }
         } finally {
-            watched.remove(name)
+            watched.remove(run.name)
         }
     }
 
