@@ -1,13 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- bowl -->
-    <path android:fillColor="#3D6B35"
-        android:pathData="M30,52 L78,52 C78,66 67,76 54,76 C41,76 30,66 30,52 Z" />
-    <path android:fillColor="#2C5127" android:pathData="M44,76 L64,76 L62,80 L46,80 Z" />
-    <!-- steam / leaves -->
-    <path android:fillColor="#E07A3F"
-        android:pathData="M46,46 C42,40 50,36 46,30 C52,34 50,40 50,46 Z" />
-    <path android:fillColor="#E07A3F"
-        android:pathData="M58,46 C54,40 62,36 58,30 C64,34 62,40 62,46 Z" />
+    <group android:pivotX="55.690" android:pivotY="55.943" android:scaleX="0.8" android:scaleY="0.8" android:translateX="-1.690" android:translateY="-1.943">
+        <!-- crisp (two flat steps, bottom-right) -->
+        <group android:pivotX="54" android:pivotY="55" android:scaleX="1.038" android:scaleY="1.038" android:translateX="1.35" android:translateY="1.85">
+            <path android:pathData="M50,30 C58,28 63,33 70,34 C78,35 82,42 80,50 C79,55 82,60 80,66 C77,75 68,79 60,78 C54,77 50,81 43,79 C35,77 30,71 30,63 C30,58 27,53 29,47 C31,38 41,32 50,30 Z" android:fillColor="#B8712A"/>
+        </group>
+        <group android:pivotX="54" android:pivotY="55" android:scaleX="1.019" android:scaleY="1.019" android:translateX="0.68" android:translateY="0.94">
+            <path android:pathData="M50,30 C58,28 63,33 70,34 C78,35 82,42 80,50 C79,55 82,60 80,66 C77,75 68,79 60,78 C54,77 50,81 43,79 C35,77 30,71 30,63 C30,58 27,53 29,47 C31,38 41,32 50,30 Z" android:fillColor="#DDA04F"/>
+        </group>
+        <!-- egg white -->
+        <path android:pathData="M50,30 C58,28 63,33 70,34 C78,35 82,42 80,50 C79,55 82,60 80,66 C77,75 68,79 60,78 C54,77 50,81 43,79 C35,77 30,71 30,63 C30,58 27,53 29,47 C31,38 41,32 50,30 Z" android:fillColor="#FBEED3"/>
+        <!-- yolk -->
+        <path android:pathData="M42,54 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0 Z" android:fillColor="#F3D99F"/>
+        <path android:pathData="M44,54 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0 Z" android:fillColor="#F5B83D"/>
+        <path android:pathData="M48.8,53 A6.5,6.5 0 0,1 53,47.6" android:strokeColor="#FFF1CF" android:strokeWidth="2.4" android:strokeLineCap="round"/>
+    </group>
 </vector>

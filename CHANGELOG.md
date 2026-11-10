@@ -3,6 +3,16 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [0.3.1] - 2026-11-10
+
+### New
+- **A fresh new look.** CookinStash has a new app icon: a sunny fried egg on a green background.
+  You'll spot it faster on your home screen.
+- **Matches your phone's style.** If you use themed icons (Android 13 and newer), the icon now
+  changes colour to match your wallpaper, like your other apps.
+
+Just install the update over your current version. Your saved recipes and settings stay.
+
 ## [0.3.0] - 2026-11-09
 
 ### New
