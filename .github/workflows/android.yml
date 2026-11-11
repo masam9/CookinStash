@@ -85,7 +85,7 @@ jobs:
             echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "Signing with the release key."
           elif [ "$IS_RELEASE" = "true" ]; then
-            echo "::error::RELEASE_KEYSTORE_BASE64 secret is missing. A release must be signed with the release key, otherwise phones can't update to the next version without uninstalling. See SETUP.md, 'Publishing a release'."
+            echo "::error::RELEASE_KEYSTORE_BASE64 secret is missing. A release must be signed with the release key, otherwise phones can't update to the next version without uninstalling. See docs/SETUP.md, 'Publishing a release'."
             exit 1
           else
             echo "No release key secret: signing with a throwaway debug key (fine for test builds)."
