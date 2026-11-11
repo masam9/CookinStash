@@ -3,6 +3,18 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [0.3.2] - 2026-11-11
+
+### Fixed
+- **Clearer error messages.** When getting a recipe failed, the app sometimes said the AI model
+  "wasn't found" even when that wasn't the problem. It now tells you what actually went wrong.
+- **YouTube videos:** if the AI can't watch a YouTube video but the description already has the
+  recipe, you now get the recipe instead of an error.
+
+### New
+- **"Details" on errors.** Tap *Details* under an error to see the exact message from Google, and
+  copy it if you want to send it to someone who's helping you.
+
 ## [0.3.1] - 2026-11-10
 
 ### New

@@ -55,7 +55,7 @@ class LocalExtractor(
             } else {
                 log("caption not enough, watching the video (${src.platform})")
                 if (download == null) {
-                    recipe = timed("video pass (YouTube URL)") { ai.extractFromYoutube(src) }
+                    recipe = watchYoutube(src, captionRecipe = recipe)
                 } else {
                     val file = download.await().getOrElse { e ->
                         log("video download failed: ${(e as? ExtractException)?.message ?: e.javaClass.simpleName}")
@@ -89,6 +89,29 @@ class LocalExtractor(
                 workDir.deleteRecursively()
             }
         }
+    }
+
+    /**
+     * The YouTube video pass. The caption pass has just worked, so the key and the model are fine:
+     * a `bad_model` / `llm_error` here is about the video (e.g. Gemini can't watch it). Keep the
+     * caption recipe if there is one, otherwise offer pasting the text. Other errors (busy, key,
+     * network, location) are the real cause and pass through.
+     */
+    private suspend fun watchYoutube(src: SourceContent, captionRecipe: ExtractedRecipe): ExtractedRecipe = try {
+        timed("video pass (YouTube URL)") { ai.extractFromYoutube(src) }
+    } catch (e: ExtractException) {
+        if (e.code != "bad_model" && e.code != "llm_error") throw e
+        log("YouTube video pass failed (${e.code}): ${e.detail ?: e.message}")
+        if (!captionRecipe.isRecipe) {
+            throw ExtractException(
+                "no_recipe_in_text",
+                "No recipe in the caption, and Gemini couldn't watch this YouTube video. " +
+                    "You can paste the recipe text instead.",
+                detail = e.detail,
+            )
+        }
+        log("keeping the caption recipe")
+        captionRecipe
     }
 
     /** Fallback when the link can't be read: the user pastes the caption / recipe text. */

@@ -41,11 +41,18 @@ data class RecipeDto(
 )
 
 /**
- * Error shown to the user, with a machine [code] (same codes the old backend used):
- * fetch_failed, no_recipe, no_recipe_in_text, no_api_key, bad_api_key, bad_model, busy,
- * llm_error, network, unknown.
+ * Error shown to the user, with a machine [code] (same codes the old backend used, plus newer ones):
+ * fetch_failed, no_recipe, no_recipe_in_text, text_too_long, no_api_key, bad_api_key, bad_model,
+ * location_unsupported, busy, llm_error, network, unknown.
+ *
+ * [message] is the short text for the user. [detail] is optional technical info for the "Details"
+ * section, e.g. `HTTP 404 · NOT_FOUND · <Google's message>`.
  */
-class ExtractException(val code: String, override val message: String) : Exception(message) {
+class ExtractException(
+    val code: String,
+    override val message: String,
+    val detail: String? = null,
+) : Exception(message) {
     companion object {
         /** Turns any failure into a readable [ExtractException]. Cancellation is passed through. */
         fun from(t: Throwable): ExtractException = when (t) {

@@ -64,7 +64,10 @@ class ExtractWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (shouldNotify(app)) {
                 Notifications.failed(applicationContext, workName, UrlParser.findUrl(text), e.message)
             }
-            Result.failure(workDataOf(KEY_ERROR_CODE to e.code, KEY_ERROR_MESSAGE to e.message))
+            // The detail is for the Details section on the Add screen only, never the notification.
+            Result.failure(
+                workDataOf(KEY_ERROR_CODE to e.code, KEY_ERROR_MESSAGE to e.message, KEY_ERROR_DETAIL to e.detail),
+            )
         }
     }
 
@@ -78,6 +81,7 @@ class ExtractWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         const val KEY_RECIPE_ID = "recipe_id"
         const val KEY_ERROR_CODE = "error_code"
         const val KEY_ERROR_MESSAGE = "error_message"
+        const val KEY_ERROR_DETAIL = "error_detail"
     }
 }
 
