@@ -5,15 +5,22 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [0.3.2] - 2026-11-11
 
-### Fixed
-- **Clearer error messages.** When getting a recipe failed, the app sometimes said the AI model
-  "wasn't found" even when that wasn't the problem. It now tells you what actually went wrong.
-- **YouTube videos:** if the AI can't watch a YouTube video but the description already has the
-  recipe, you now get the recipe instead of an error.
+A small update that makes errors easier to understand, especially for YouTube links.
 
-### New
-- **"Details" on errors.** Tap *Details* under an error to see the exact message from Google, and
-  copy it if you want to send it to someone who's helping you.
+### ✨ What's new
+- **See what went wrong.** Errors now have a **Details** button. Tap it to see the exact message
+  from Google, and tap **Copy** to send it to someone who's helping you.
+
+### 🐞 Fixes
+- **No more misleading "model not found".** The app sometimes showed this even when the AI model
+  had nothing to do with the problem. Now it tells you what really happened, for example when
+  Gemini isn't available in your country, or when it's just busy for a moment.
+- **YouTube recipes work more often.** If the AI can't watch a YouTube video but the recipe is
+  already in the description, you now get the recipe instead of an error.
+
+### 📲 How to update
+Download `cookinstash-v0.3.2.apk` below on your phone and open it. It installs over your current
+version, and your saved recipes and Gemini key stay.
 
 ## [0.3.1] - 2026-11-10
 
