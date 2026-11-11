@@ -8,8 +8,9 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 A small update that makes errors easier to understand, especially for YouTube links.
 
 ### ✨ What's new
-- **See what went wrong.** Errors now have a **Details** button. Tap it to see the exact message
-  from Google, and tap **Copy** to send it to someone who's helping you.
+- **See what went wrong.** When getting a recipe fails on the *Add recipe* screen, the error now
+  has a **Details** button. Tap it to see the exact message from Google, and tap **Copy** to send
+  it to someone who's helping you.
 
 ### 🐞 Fixes
 - **No more misleading "model not found".** The app sometimes showed this even when the AI model
