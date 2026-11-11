@@ -254,6 +254,9 @@ class GeminiClient(
         }
         if (response.isSuccessful) return response
         val body = response.use { it.body?.string().orEmpty() }
+        // Only Google's answer is logged: never the key, the request headers or the request body.
+        val (status, message) = googleError(body)
+        Log.w(TAG, "HTTP ${response.code} ${status.ifEmpty { "-" }}: ${message.ifEmpty { "(no message)" }}")
         throw mapError(response.code, body, modelName)
     }
 
@@ -297,22 +300,45 @@ class GeminiClient(
             else -> "video/mp4"
         }
 
-        /** Same mapping as `_generate` in llm.py, plus the HTTP codes the REST API uses directly. */
-        internal fun mapError(code: Int, body: String, modelName: String): ExtractException {
+        /** `error.status` and `error.message` from Google's error body (empty strings when missing). */
+        internal fun googleError(body: String): Pair<String, String> {
             val error = runCatching {
                 AppJson.parseToJsonElement(body).jsonObject["error"] as? JsonObject
             }.getOrNull()
-            val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val keyProblem = "API key" in message || "API_KEY" in body
+            fun field(name: String) = (error?.get(name) as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            return field("status") to field("message")
+        }
+
+        /**
+         * Maps a failed Gemini response to a short message for the user. Decided on Google's
+         * `error.status` and stable parts of `error.message`, not on the HTTP code alone, so e.g. a
+         * 404 about a video isn't reported as "model not found". Google's own text always goes into
+         * [ExtractException.detail].
+         */
+        internal fun mapError(code: Int, body: String, modelName: String): ExtractException {
+            val (status, message) = googleError(body)
+            val detail = listOf("HTTP $code", status, message).filter { it.isNotEmpty() }.joinToString(" · ")
+            val msg = message.lowercase()
+            val keyProblem = "api key" in msg || "api_key" in body.lowercase()
+            val modelProblem = "models/" in msg && ("not found" in msg || "is not supported" in msg)
+            val locationProblem = status.equals("FAILED_PRECONDITION", ignoreCase = true) &&
+                ("location" in msg || "not supported" in msg)
+            fun error(errorCode: String, text: String) = ExtractException(errorCode, text, detail)
             return when {
-                code == 429 -> ExtractException("busy", "AI rate limit reached (free tier). Wait a minute and try again.")
-                code == 401 || code == 403 || (code == 400 && keyProblem) ->
-                    ExtractException("bad_api_key", "The Gemini API key was rejected.")
-                code == 404 -> ExtractException(
-                    "bad_model", "Gemini model \"$modelName\" wasn't found. Pick another model in Settings.",
+                code == 429 -> error("busy", "AI rate limit reached (free tier). Wait a minute and try again.")
+                code == 503 || status.equals("UNAVAILABLE", ignoreCase = true) ->
+                    error("busy", "Gemini is overloaded right now. Try again in a moment.")
+                keyProblem && code in setOf(400, 401, 403) -> error("bad_api_key", "The Gemini API key was rejected.")
+                locationProblem -> error("location_unsupported", "Gemini isn't available in your current country or region.")
+                code == 404 && modelProblem -> error(
+                    "bad_model",
+                    "Gemini model \"$modelName\" isn't available for your key. " +
+                        "Pick another model in Settings (tip: \"Load all models for my key\").",
                 )
-                code >= 500 -> ExtractException("llm_error", "AI service error ($code). Try again.")
-                else -> ExtractException("llm_error", "AI request failed ($code): ${message.ifEmpty { "unknown error" }}")
+                code == 404 -> error("llm_error", "Gemini couldn't complete the request (404). See details below.")
+                code == 401 || code == 403 -> error("llm_error", "Gemini refused the request ($code). See details below.")
+                code >= 500 -> error("llm_error", "AI service error ($code). Try again.")
+                else -> error("llm_error", "AI request failed ($code): ${message.ifEmpty { "unknown error" }}")
             }
         }
     }

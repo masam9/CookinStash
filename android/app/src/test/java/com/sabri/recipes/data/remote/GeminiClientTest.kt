@@ -16,6 +16,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -163,7 +164,56 @@ class GeminiClientTest {
 
     @Test fun rateLimitIsBusy() = errorTest(429, """{"error":{"code":429,"message":"Resource exhausted","status":"RESOURCE_EXHAUSTED"}}""", "busy")
 
-    @Test fun forbiddenIsBadKey() = errorTest(403, """{"error":{"code":403,"message":"Permission denied","status":"PERMISSION_DENIED"}}""", "bad_api_key")
+    @Test fun forbiddenWithoutKeyProblemIsLlmError() =
+        errorTest(403, """{"error":{"code":403,"message":"Permission denied","status":"PERMISSION_DENIED"}}""", "llm_error")
+
+    @Test fun forbiddenKeyProblemIsBadKey() = errorTest(
+        403,
+        """{"error":{"code":403,"message":"Method doesn't allow unregistered callers (callers without established identity). Please use API Key or other form of API consumer identity to call this API.","status":"PERMISSION_DENIED"}}""",
+        "bad_api_key",
+    )
+
+    @Test fun overloadedIsBusy() =
+        errorTest(503, """{"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}""", "busy")
+
+    @Test fun locationIsLocationUnsupported() = errorTest(
+        400,
+        """{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}""",
+        "location_unsupported",
+    )
+
+    @Test fun modelNotFoundIsBadModelWithDetail() = runBlocking {
+        val body = """{"error":{"code":404,"message":"models/gemini-test is not found for API version v1beta, or is not supported for generateContent.","status":"NOT_FOUND"}}"""
+        val e = errorTestReturning(404, body, "bad_model")
+        assertTrue(e.message, "gemini-test" in e.message)
+        assertEquals(
+            "HTTP 404 · NOT_FOUND · models/gemini-test is not found for API version v1beta, or is not supported for generateContent.",
+            e.detail,
+        )
+    }
+
+    @Test fun otherNotFoundIsLlmErrorWithDetail() = runBlocking {
+        val e = errorTestReturning(
+            404,
+            """{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}""",
+            "llm_error",
+        )
+        assertEquals("HTTP 404 · NOT_FOUND · Requested entity was not found.", e.detail)
+    }
+
+    @Test fun detailIsAlwaysFilledFromGooglesBody() {
+        val cases = listOf(
+            429 to "RESOURCE_EXHAUSTED", 400 to "INVALID_ARGUMENT", 400 to "FAILED_PRECONDITION",
+            403 to "PERMISSION_DENIED", 404 to "NOT_FOUND", 500 to "INTERNAL", 503 to "UNAVAILABLE",
+        )
+        for ((code, status) in cases) {
+            val e = GeminiClient.mapError(code, """{"error":{"code":$code,"message":"boom $code","status":"$status"}}""", "m")
+            assertEquals("HTTP $code · $status · boom $code", e.detail)
+        }
+        // Parts Google didn't send are skipped.
+        assertEquals("HTTP 500", GeminiClient.mapError(500, "not json", "m").detail)
+        assertEquals("HTTP 404 · gone", GeminiClient.mapError(404, """{"error":{"message":"gone"}}""", "m").detail)
+    }
 
     @Test fun invalidKeyIsBadKey() = errorTest(
         400,
@@ -199,9 +249,21 @@ class GeminiClientTest {
         expectCode("network") { c.extractFromText(src) }
     }
 
-    private fun errorTest(code: Int, body: String, expected: String) = runBlocking {
+    private fun errorTest(code: Int, body: String, expected: String) {
+        runBlocking { errorTestReturning(code, body, expected) }
+    }
+
+    private suspend fun errorTestReturning(code: Int, body: String, expected: String): ExtractException {
         server.enqueue(MockResponse().setResponseCode(code).setBody(body))
-        expectCode(expected) { client().extractFromText(src) }
+        try {
+            client().extractFromText(src)
+            fail("expected ExtractException $expected")
+            throw AssertionError()
+        } catch (e: ExtractException) {
+            assertEquals(expected, e.code)
+            assertNotNull("detail is filled when Google sends an error body", e.detail)
+            return e
+        }
     }
 
     private suspend fun expectCode(code: String, block: suspend () -> Unit) {

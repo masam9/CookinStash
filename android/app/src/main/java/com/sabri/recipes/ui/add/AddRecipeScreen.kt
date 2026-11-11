@@ -1,8 +1,12 @@
 package com.sabri.recipes.ui.add
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -58,7 +64,7 @@ sealed interface AddState {
     data object Idle : AddState
     data object Working : AddState
     data class Done(val recipeId: Long) : AddState
-    data class Failed(val code: String, val message: String) : AddState
+    data class Failed(val code: String, val message: String, val detail: String? = null) : AddState
 }
 
 class AddViewModel(private val app: RecipeApp) : ViewModel() {
@@ -81,6 +87,7 @@ class AddViewModel(private val app: RecipeApp) : ViewModel() {
                 throw ExtractException(
                     info.outputData.getString(ExtractWorker.KEY_ERROR_CODE) ?: "cancelled",
                     info.outputData.getString(ExtractWorker.KEY_ERROR_MESSAGE) ?: "The import was stopped. Try again.",
+                    info.outputData.getString(ExtractWorker.KEY_ERROR_DETAIL),
                 )
             }
         }
@@ -99,7 +106,7 @@ class AddViewModel(private val app: RecipeApp) : ViewModel() {
                 throw e
             } catch (t: Throwable) {
                 val e = ExtractException.from(t)
-                AddState.Failed(e.code, e.message)
+                AddState.Failed(e.code, e.message, e.detail)
             }
         }
     }
@@ -227,9 +234,44 @@ private fun ErrorCard(failure: AddState.Failed, onRetry: () -> Unit, onPaste: ()
                 when (failure.code) {
                     "no_api_key", "bad_api_key", "bad_model" -> OutlinedButton(onClick = onSettings) { Text("Settings") }
                     "network" -> Unit // pasting text needs the internet too; Retry is the way out
+                    // location_unsupported: Settings can't help; pasted text also goes to Gemini, but may be worth a try.
                     else -> OutlinedButton(onClick = onPaste) { Text("Paste text") }
                 }
             }
+            failure.detail?.let { ErrorDetails(it) }
+        }
+    }
+}
+
+/** Collapsed "Details" under an error: Google's exact message, in small monospace text, with Copy. */
+@Composable
+private fun ErrorDetails(detail: String) {
+    val context = LocalContext.current
+    var expanded by rememberSaveable(detail) { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.onErrorContainer
+    Column {
+        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+            Text(if (expanded) "Hide details" else "Details", color = color, style = MaterialTheme.typography.labelMedium)
+        }
+        if (expanded) {
+            SelectionContainer {
+                Text(
+                    detail,
+                    color = color,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
+            TextButton(
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("CookinStash error", detail))
+                    // Android 13+ shows its own "copied" confirmation.
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 0.dp),
+            ) { Text("Copy", color = color, style = MaterialTheme.typography.labelMedium) }
         }
     }
 }

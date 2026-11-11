@@ -34,7 +34,7 @@ class LocalExtractorTest {
         extractor = LocalExtractor(reader, ai, cacheDir, log = {})
     }
 
-    @Test fun goodCaptionSkipsTheVideoPass() = runBlocking {
+    @Test fun goodCaptionSkipsTheVideoPass() = runBlocking<Unit> {
         reader.platform = "tiktok"
         reader.downloadHangs = true // proves the parallel download is cancelled, not awaited
         ai.caption = good
@@ -48,7 +48,7 @@ class LocalExtractorTest {
         assertNoTempFiles()
     }
 
-    @Test fun badCaptionOnYoutubeWatchesByUrl() = runBlocking {
+    @Test fun badCaptionOnYoutubeWatchesByUrl() = runBlocking<Unit> {
         reader.platform = "youtube"
         ai.caption = weak
         ai.video = good
@@ -61,7 +61,7 @@ class LocalExtractorTest {
         assertEquals(3, dto.ingredients.size)
     }
 
-    @Test fun badCaptionOnTiktokDownloadsWatchesAndDeletesTheVideo() = runBlocking {
+    @Test fun badCaptionOnTiktokDownloadsWatchesAndDeletesTheVideo() = runBlocking<Unit> {
         reader.platform = "tiktok"
         ai.caption = none
         ai.video = good
@@ -76,7 +76,7 @@ class LocalExtractorTest {
         assertNoTempFiles()
     }
 
-    @Test fun downloadFailsAndNoRecipeIsNoRecipeInText() = runBlocking {
+    @Test fun downloadFailsAndNoRecipeIsNoRecipeInText() = runBlocking<Unit> {
         reader.platform = "instagram"
         reader.downloadFails = true
         ai.caption = none
@@ -86,7 +86,7 @@ class LocalExtractorTest {
         assertNoTempFiles()
     }
 
-    @Test fun downloadFailsButCaptionHadARecipeKeepsIt() = runBlocking {
+    @Test fun downloadFailsButCaptionHadARecipeKeepsIt() = runBlocking<Unit> {
         reader.platform = "instagram"
         reader.downloadFails = true
         ai.caption = weak
@@ -95,14 +95,46 @@ class LocalExtractorTest {
         assertEquals(1, dto.ingredients.size)
     }
 
-    @Test fun noRecipeAnywhereIsNoRecipe() = runBlocking {
+    @Test fun youtubeVideoPassFailingKeepsTheCaptionRecipe() = runBlocking<Unit> {
+        for (code in listOf("bad_model", "llm_error")) {
+            reader.platform = "youtube"
+            ai.caption = weak
+            ai.youtubeError = ExtractException(code, "model wasn't found", detail = "HTTP 404 · NOT_FOUND · video")
+
+            val dto = extractor.extract("https://youtu.be/abc")
+
+            assertEquals(1, dto.ingredients.size)
+        }
+        assertEquals(2, ai.youtubeCalls)
+    }
+
+    @Test fun youtubeVideoPassFailingWithoutCaptionRecipeKeepsTheDetail() = runBlocking<Unit> {
+        reader.platform = "youtube"
+        ai.caption = none
+        ai.youtubeError = ExtractException("bad_model", "model wasn't found", detail = "HTTP 400 · INVALID_ARGUMENT · video")
+
+        val e = expectCode("no_recipe_in_text") { extractor.extract("https://youtu.be/abc") }
+
+        assertEquals("HTTP 400 · INVALID_ARGUMENT · video", e.detail)
+        assertTrue(e.message, "YouTube" in e.message)
+    }
+
+    @Test fun youtubeVideoPassBusyPassesThrough() = runBlocking<Unit> {
+        reader.platform = "youtube"
+        ai.caption = weak
+        ai.youtubeError = ExtractException("busy", "Gemini is overloaded right now.", detail = "HTTP 503")
+
+        expectCode("busy") { extractor.extract("https://youtu.be/abc") }
+    }
+
+    @Test fun noRecipeAnywhereIsNoRecipe() = runBlocking<Unit> {
         reader.platform = "youtube"
         ai.caption = none
         ai.video = none
         expectCode("no_recipe") { extractor.extract("https://youtu.be/abc") }
     }
 
-    @Test fun ytDlpFailureUpdatesOnceAndRetriesOnce() = runBlocking {
+    @Test fun ytDlpFailureUpdatesOnceAndRetriesOnce() = runBlocking<Unit> {
         reader.platform = "youtube"
         reader.infoFailures = 1
         reader.updateInstallsNewVersion = true
@@ -114,7 +146,7 @@ class LocalExtractorTest {
         assertEquals(2, reader.infoUrls.size)
     }
 
-    @Test fun ytDlpFailureWithNothingToUpdateGivesUp() = runBlocking {
+    @Test fun ytDlpFailureWithNothingToUpdateGivesUp() = runBlocking<Unit> {
         reader.infoFailures = 5
         reader.updateInstallsNewVersion = false
 
@@ -123,7 +155,7 @@ class LocalExtractorTest {
         assertEquals(1, reader.infoUrls.size)
     }
 
-    @Test fun ytDlpFailingAgainAfterUpdateNeverLoops() = runBlocking {
+    @Test fun ytDlpFailingAgainAfterUpdateNeverLoops() = runBlocking<Unit> {
         reader.infoFailures = 5
         reader.updateInstallsNewVersion = true
 
@@ -132,19 +164,19 @@ class LocalExtractorTest {
         assertEquals(2, reader.infoUrls.size)
     }
 
-    @Test fun noLinkIsFetchFailed() = runBlocking {
+    @Test fun noLinkIsFetchFailed() = runBlocking<Unit> {
         expectCode("fetch_failed") { extractor.extract("just words") }
         assertEquals(0, reader.infoUrls.size)
     }
 
-    @Test fun pastedText() = runBlocking {
+    @Test fun pastedText() = runBlocking<Unit> {
         ai.caption = good
         val dto = extractor.extractText("Pancakes: 250 g flour, 2 eggs, 500 ml milk")
         assertEquals(null, dto.source)
         assertEquals("other", ai.lastSource!!.platform)
     }
 
-    @Test fun pastedTextWithoutRecipe() = runBlocking {
+    @Test fun pastedTextWithoutRecipe() = runBlocking<Unit> {
         ai.caption = none
         expectCode("no_recipe_in_text") { extractor.extractText("Follow me for more videos!") }
         expectCode("no_recipe_in_text") { extractor.extractText("hi") }
@@ -153,13 +185,15 @@ class LocalExtractorTest {
     private fun assertNoTempFiles() =
         assertEquals("temp folder cleaned up", emptyList<String>(), cacheDir.list()!!.toList())
 
-    private suspend fun expectCode(code: String, block: suspend () -> Unit) {
+    private suspend fun expectCode(code: String, block: suspend () -> Unit): ExtractException {
         try {
             block()
-            fail("expected ExtractException $code")
         } catch (e: ExtractException) {
             assertEquals(code, e.code)
+            return e
         }
+        fail("expected ExtractException $code")
+        throw AssertionError()
     }
 
     private fun recipe(isRecipe: Boolean, ingredients: Int, confidence: String) = ExtractedRecipe(
@@ -208,6 +242,7 @@ class LocalExtractorTest {
         var videoFileCalls = 0
         var lastVideoExisted = false
         var lastSource: SourceContent? = null
+        var youtubeError: ExtractException? = null
 
         override suspend fun extractFromText(src: SourceContent): ExtractedRecipe {
             lastSource = src
@@ -216,6 +251,7 @@ class LocalExtractorTest {
 
         override suspend fun extractFromYoutube(src: SourceContent): ExtractedRecipe {
             youtubeCalls++
+            youtubeError?.let { throw it }
             return video
         }
 
