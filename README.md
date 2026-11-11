@@ -76,12 +76,12 @@ Everything runs on your phone. There is no server and no computer involved.
 
 ## Getting started
 
-1. Install the APK from the [Releases page](https://github.com/masam9/recipe-saver/releases) on your phone.
+1. Install the APK from the [Releases page](https://github.com/masam9/CookinStash/releases) on your phone.
 2. Get a free Gemini API key at **https://aistudio.google.com/apikey**.
 3. Open CookinStash → **⋮ → Settings**, paste the key, pick a model and tap **Save**.
 4. Share a cooking video to CookinStash.
 
-Want to build it yourself? **[SETUP.md](SETUP.md)** walks you through it from scratch.
+Want to build it yourself? **[docs/SETUP.md](docs/SETUP.md)** walks you through it from scratch.
 
 ## Limitations
 

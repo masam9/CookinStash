@@ -18,7 +18,7 @@ android {
         versionName = "0.3.1"
     }
 
-    // Release signing comes from environment variables (GitHub Actions secrets, see SETUP.md).
+    // Release signing comes from environment variables (GitHub Actions secrets, see docs/SETUP.md).
     // Without them the release APK is signed with the debug key, which is fine for local testing.
     val releaseKeystore = System.getenv("RELEASE_KEYSTORE_PATH")?.let(::file)?.takeIf { it.exists() }
     signingConfigs {

@@ -2,8 +2,8 @@
 
 This guide takes you from a fresh computer to the app running on your phone, built from source.
 It assumes **no prior Android experience**. Just want to use the app? Install the APK from the
-[Releases page](https://github.com/masam9/recipe-saver/releases) instead (see the
-[README](README.md#getting-started)).
+[Releases page](https://github.com/masam9/CookinStash/releases) instead (see the
+[README](../README.md#getting-started)).
 
 Plan for about **30–45 minutes** the first time (mostly downloads).
 
@@ -95,8 +95,13 @@ If you use [mise](https://mise.jdx.dev), `android/mise.toml` pins the JDK and Gr
 ## 2. Get the code
 
 ```bash
-git clone https://github.com/masam9/recipe-saver.git
-cd recipe-saver
+git clone https://github.com/masam9/CookinStash.git
+cd CookinStash
+```
+Already have a copy from when the repository was called `recipe-saver`? It keeps working (GitHub
+redirects the old address), but you can point it to the new name:
+```bash
+git remote set-url origin https://github.com/masam9/CookinStash.git
 ```
 (Use the green **Code** button on the GitHub page to copy the exact URL. The repository is private,
 so you need to be added as a collaborator and logged in, e.g. with `gh auth login`.)
@@ -226,7 +231,7 @@ android/app/src/main/java/com/sabri/recipes/
 4. Open a Pull Request on GitHub and describe what you changed and how you tested it.
 
 Never commit API keys, keystores or APKs. They're already in `.gitignore`.
-All contributions are licensed under the **GNU GPL v3** (see [LICENSE](LICENSE)).
+All contributions are licensed under the **GNU GPL v3** (see [LICENSE](../LICENSE)).
 
 ---
 
