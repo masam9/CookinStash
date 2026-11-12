@@ -39,12 +39,26 @@ class GeminiClientTest {
 
     @After fun tearDown() = server.shutdown()
 
+    private var model = "gemini-test"
+    private val switches = mutableListOf<Pair<String, String>>()
+
     private fun client(inlineMaxBytes: Long = GeminiClient.INLINE_MAX_BYTES) = GeminiClient(
         apiKey = { key },
-        model = { "gemini-test" },
+        model = { model },
         baseUrl = server.url("/"),
         pollIntervalMs = 1,
         inlineMaxBytes = inlineMaxBytes,
+        onModelSwitched = { old, new -> switches += old to new },
+    )
+
+    private fun retired(name: String = "gemini-test") = MockResponse().setResponseCode(404).setBody(
+        """{"error":{"code":404,"message":"This model models/$name is no longer available to new users. Please update your code to use models/gemini-9.9-flash.","status":"NOT_FOUND"}}""",
+    )
+
+    private fun modelList(vararg ids: String) = MockResponse().setBody(
+        ids.joinToString(",", """{"models":[""", "]}") {
+            """{"name":"models/$it","displayName":"$it","supportedGenerationMethods":["generateContent"]}"""
+        },
     )
 
     private fun answer(recipeJson: String = RECIPE_JSON) = MockResponse().setBody(
@@ -201,6 +215,101 @@ class GeminiClientTest {
         assertEquals("HTTP 404 · NOT_FOUND · Requested entity was not found.", e.detail)
     }
 
+    // ── retired model → automatic fallback ─────────────────────────────────────
+
+    @Test fun retiredModelIsBadModel() {
+        val body = """{"error":{"code":404,"message":"This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.8-flash","status":"NOT_FOUND"}}"""
+        assertEquals("bad_model", GeminiClient.mapError(404, body, "gemini-2.5-flash").code)
+        for (word in listOf("deprecated", "retired", "shut down")) {
+            val other = """{"error":{"code":404,"message":"models/gemini-2.5-flash has been $word.","status":"NOT_FOUND"}}"""
+            assertEquals(word, "bad_model", GeminiClient.mapError(404, other, "gemini-2.5-flash").code)
+        }
+    }
+
+    @Test fun retiredModelSwitchesToNewestStableFlashAndRetriesOnce() = runBlocking {
+        server.enqueue(retired())
+        server.enqueue(modelList("gemini-test", "gemini-3.8-flash", "gemini-3.10-flash", "gemini-4.0-flash-preview", "gemini-3.10-flash-lite"))
+        server.enqueue(answer())
+
+        val recipe = client().extractFromText(src)
+
+        assertTrue(recipe.isRecipe)
+        assertEquals(listOf("gemini-test" to "gemini-3.10-flash"), switches)
+        assertEquals(3, server.requestCount)
+        assertTrue(server.takeRequest().path!!.endsWith("/v1beta/models/gemini-test:generateContent"))
+        val list = server.takeRequest()
+        assertTrue(list.path!!, list.path!!.startsWith("/v1beta/models?"))
+        assertEquals("test-key", list.getHeader("x-goog-api-key"))
+        assertTrue(server.takeRequest().path!!.endsWith("/v1beta/models/gemini-3.10-flash:generateContent"))
+    }
+
+    @Test fun replacementFailingTooIsBadModelWithoutAThirdTry() = runBlocking {
+        server.enqueue(retired())
+        server.enqueue(modelList("gemini-3.8-flash", "gemini-3.6-flash"))
+        server.enqueue(retired("gemini-3.8-flash"))
+
+        expectCode("bad_model") { client().extractFromText(src) }
+
+        assertEquals(3, server.requestCount) // generate, list, generate; nothing after that
+        assertEquals(1, switches.size)
+    }
+
+    @Test fun noSuitableReplacementIsBadModel() = runBlocking {
+        server.enqueue(retired())
+        server.enqueue(modelList("gemini-test", "gemini-4.0-flash-preview", "gemini-3.8-pro"))
+
+        expectCode("bad_model") { client().extractFromText(src) }
+
+        assertEquals(2, server.requestCount)
+        assertTrue(switches.isEmpty())
+    }
+
+    @Test fun otherErrorsNeverTriggerTheFallback() = runBlocking {
+        val errors = listOf(
+            "llm_error" to MockResponse().setResponseCode(404).setBody("""{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}"""),
+            "busy" to MockResponse().setResponseCode(429).setBody("""{"error":{"code":429,"message":"Resource exhausted","status":"RESOURCE_EXHAUSTED"}}"""),
+            "bad_api_key" to MockResponse().setResponseCode(400).setBody("""{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT"}}"""),
+        )
+        for ((code, response) in errors) {
+            server.enqueue(response)
+            expectCode(code) { client().extractFromText(src) }
+        }
+        assertEquals(errors.size, server.requestCount) // one request each: no model list, no retry
+        assertTrue(switches.isEmpty())
+    }
+
+    @Test fun videoPassesNeverTriggerTheFallback() = runBlocking {
+        server.enqueue(retired())
+        expectCode("bad_model") { client().extractFromYoutube(src) }
+        assertEquals(1, server.requestCount)
+    }
+
+    // ── thinking ───────────────────────────────────────────────────────────────
+
+    @Test fun lowThinkingIsOnlySentToModelsThatDocumentIt() = runBlocking {
+        server.enqueue(answer())
+        client().extractFromText(src)
+        val other = server.takeRequest().json()["generationConfig"]!!.jsonObject
+        assertFalse("thinkingConfig" in other)
+
+        model = "gemini-3.8-flash"
+        server.enqueue(answer())
+        client().extractFromText(src)
+        val config = server.takeRequest().json()["generationConfig"]!!.jsonObject
+        assertEquals("LOW", config["thinkingConfig"]!!.jsonObject["thinkingLevel"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun rejectedThinkingSettingIsRetriedWithoutIt() = runBlocking {
+        model = "gemini-3.8-flash"
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":400,"message":"Thinking level LOW is not supported.","status":"INVALID_ARGUMENT"}}"""))
+        server.enqueue(answer())
+
+        assertTrue(client().extractFromText(src).isRecipe)
+
+        server.takeRequest()
+        assertFalse("thinkingConfig" in server.takeRequest().json()["generationConfig"]!!.jsonObject)
+    }
+
     @Test fun detailIsAlwaysFilledFromGooglesBody() {
         val cases = listOf(
             429 to "RESOURCE_EXHAUSTED", 400 to "INVALID_ARGUMENT", 400 to "FAILED_PRECONDITION",
@@ -255,6 +364,7 @@ class GeminiClientTest {
 
     private suspend fun errorTestReturning(code: Int, body: String, expected: String): ExtractException {
         server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+        server.enqueue(modelList()) // a bad_model looks for a replacement; there is none here
         try {
             client().extractFromText(src)
             fail("expected ExtractException $expected")

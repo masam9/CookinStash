@@ -3,6 +3,27 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [0.4.0] - 2026-11-12
+
+An important update: please install it before December 1, when Google switches off the old
+AI model CookinStash used until now.
+
+### ✨ What's new
+- **Works with Google's newest AI.** CookinStash now uses Gemini 3.8 Flash by default, so
+  getting recipes works again for everyone, including people with a new Gemini key.
+- **Keeps working on its own.** When Google retires an AI model, the app now switches to the
+  newest one by itself and lets you know. No more broken app until the next update.
+- **See which AI you're using.** Settings now shows the model in use, so it's always clear
+  what's running.
+
+### 🐞 Fixes
+- **Cleaner model list.** "Load all models for my key" no longer shows models that can't read
+  recipes, like image or voice models.
+
+### 📲 How to update
+Download `cookinstash-v0.4.0.apk` below on your phone and open it. It installs over your current
+version, and your saved recipes and Gemini key stay.
+
 ## [0.3.2] - 2026-11-11
 
 A small update that makes errors easier to understand, especially for YouTube links.

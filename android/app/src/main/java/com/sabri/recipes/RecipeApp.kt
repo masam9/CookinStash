@@ -23,7 +23,17 @@ class RecipeApp : Application() {
     val settings by lazy { Settings(this) }
     val database by lazy { AppDatabase.build(this) }
     val ytDlp by lazy { YtDlp(this) }
-    val gemini by lazy { GeminiClient(apiKey = { settings.geminiApiKey }, model = { settings.effectiveModel }) }
+    val gemini by lazy {
+        GeminiClient(
+            apiKey = { settings.geminiApiKey },
+            model = { settings.effectiveModel },
+            // Google retired the model in use: keep the replacement, and tell the user once.
+            onModelSwitched = { old, new ->
+                settings.geminiModel = new
+                settings.setModelSwitchNotice("Gemini $old was retired, so CookinStash switched to $new.")
+            },
+        )
+    }
     val extractor by lazy { LocalExtractor(ytDlp, gemini, cacheDir) }
     val repository by lazy { RecipeRepository(database, extractor) }
 

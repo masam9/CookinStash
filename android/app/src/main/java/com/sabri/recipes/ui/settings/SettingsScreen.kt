@@ -50,9 +50,8 @@ import kotlinx.coroutines.launch
 
 /** Shown in the model picker before "Load my models" is tapped. Any model id can also be typed. */
 private val SUGGESTED_MODELS = listOf(
-    GeminiModels.Model("gemini-2.5-flash", "Gemini 2.5 Flash (default)"),
-    GeminiModels.Model("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite"),
-    GeminiModels.Model("gemini-2.5-pro", "Gemini 2.5 Pro"),
+    GeminiModels.Model("gemini-3.8-flash", "Gemini 3.8 Flash (default)"),
+    GeminiModels.Model("gemini-flash-latest", "Gemini Flash · latest (experimental, can change without notice)"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,7 +131,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuOpen) },
                     supportingText = {
-                        Text(modelStatus ?: "Pick one, or type any model id. Empty = ${Settings.DEFAULT_MODEL}.")
+                        Text(modelStatus ?: "Pick one, or type any model id. Empty = the default (${Settings.DEFAULT_MODEL}).")
                     },
                 )
                 ExposedDropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
@@ -151,6 +150,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
+            // The model that will really be used (also shows a model the app switched to by itself).
+            Text(
+                model.trim().removePrefix("models/").let {
+                    if (it.isEmpty()) "Using: ${Settings.DEFAULT_MODEL} (default)" else "Using: $it"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
             OutlinedButton(
                 onClick = {
                     loadingModels = true

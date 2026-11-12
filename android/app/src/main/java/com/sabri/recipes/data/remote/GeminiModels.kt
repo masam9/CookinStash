@@ -5,6 +5,7 @@ import com.sabri.recipes.data.model.ExtractException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -13,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /** Lists the Gemini models an API key can use, straight from Google. */
 object GeminiModels {
-    private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+    private val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/".toHttpUrl()
 
     @Serializable
     private data class ModelDto(
@@ -32,12 +33,16 @@ object GeminiModels {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    /** Throws [ExtractException] with a readable message if the key is wrong or Google can't be reached. */
-    suspend fun list(apiKey: String): List<Model> = withContext(Dispatchers.IO) {
+    /**
+     * The models that can read recipes, best choices first (see [ModelPicker.forPicker]).
+     * Throws [ExtractException] with a readable message if the key is wrong or Google can't be reached.
+     */
+    suspend fun list(apiKey: String, baseUrl: HttpUrl = DEFAULT_BASE_URL): List<Model> = withContext(Dispatchers.IO) {
         val out = mutableListOf<Model>()
         var pageToken: String? = null
         do {
-            val url = BASE.toHttpUrl().newBuilder()
+            val url = baseUrl.newBuilder()
+                .addPathSegments("v1beta/models")
                 .addQueryParameter("pageSize", "1000")
                 .apply { pageToken?.let { addQueryParameter("pageToken", it) } }
                 .build()
@@ -61,6 +66,6 @@ object GeminiModels {
                 .mapTo(out) { Model(it.name.removePrefix("models/"), it.displayName ?: it.name.removePrefix("models/")) }
             pageToken = page.nextPageToken?.takeIf { it.isNotBlank() }
         } while (pageToken != null)
-        out.distinctBy { it.id }.sortedBy { it.id }
+        ModelPicker.forPicker(out)
     }
 }
