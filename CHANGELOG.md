@@ -9,8 +9,8 @@ An important update: please install it before December 1, when Google switches o
 AI model CookinStash used until now.
 
 ### ✨ What's new
-- **Works with Google's newest AI.** CookinStash now uses Gemini 3.8 Flash by default, so
-  getting recipes works again for everyone, including people with a new Gemini key.
+- **Works with Google's current AI.** CookinStash now uses Gemini 3.5 Flash-Lite by default, a
+  fast model, so getting recipes works again for everyone, including people with a new Gemini key.
 - **Keeps working on its own.** When Google retires an AI model, the app now switches to the
   newest one by itself and lets you know. No more broken app until the next update.
 - **See which AI you're using.** Settings now shows the model in use, so it's always clear

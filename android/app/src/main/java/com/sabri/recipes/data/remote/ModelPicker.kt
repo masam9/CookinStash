@@ -10,12 +10,13 @@ object ModelPicker {
     private val UNSUITABLE = listOf("-image", "-tts", "-live", "audio", "embedding", "aqa")
 
     /**
-     * The replacement for a retired model: the newest stable `gemini-X.Y-flash` in [models]
-     * (numeric compare, so 3.10 > 3.8), never [exclude]. The exact pattern skips -lite, -preview,
-     * -exp, -image, -tts, -live, -latest and dated variants. Flash-Lite is the last resort.
+     * The replacement for a retired model: the newest stable `gemini-X.Y-flash-lite` in [models]
+     * (numeric compare, so 3.10 > 3.8), never [exclude]. Flash-Lite first because it's fast enough
+     * for videos; a plain `gemini-X.Y-flash` is the last resort. The exact patterns skip -preview,
+     * -exp, -image, -tts, -live, -latest and dated variants.
      */
     fun newestStableFlash(models: List<GeminiModels.Model>, exclude: String): GeminiModels.Model? =
-        newest(models, exclude, FLASH) ?: newest(models, exclude, FLASH_LITE)
+        newest(models, exclude, FLASH_LITE) ?: newest(models, exclude, FLASH)
 
     private fun newest(models: List<GeminiModels.Model>, exclude: String, pattern: Regex): GeminiModels.Model? =
         models

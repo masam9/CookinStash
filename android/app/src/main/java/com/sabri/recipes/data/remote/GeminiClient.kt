@@ -39,6 +39,7 @@ import okhttp3.Response
 import okio.BufferedSink
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -304,7 +305,15 @@ class GeminiClient(
         val response = try {
             withContext(Dispatchers.IO) { http.newCall(request).execute() }
         } catch (e: IOException) {
-            throw ExtractException("network", "Can't reach Gemini. Check your internet connection.")
+            // The exception text names the host at most; the key is only in a header and never in it.
+            val detail = listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": ")
+            Log.w(TAG, "request failed: $detail")
+            throw if (e is InterruptedIOException) {
+                // Connected fine, but no answer in time (slow model or a big video), not "no internet".
+                ExtractException("network", "Gemini took too long to answer. Try again.", detail)
+            } else {
+                ExtractException("network", "Can't reach Gemini. Check your internet connection.", detail)
+            }
         }
         if (response.isSuccessful) return response
         val body = response.use { it.body?.string().orEmpty() }

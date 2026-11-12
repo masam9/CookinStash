@@ -226,7 +226,7 @@ class GeminiClientTest {
         }
     }
 
-    @Test fun retiredModelSwitchesToNewestStableFlashAndRetriesOnce() = runBlocking {
+    @Test fun retiredModelSwitchesToNewestStableFlashLiteAndRetriesOnce() = runBlocking {
         server.enqueue(retired())
         server.enqueue(modelList("gemini-test", "gemini-3.8-flash", "gemini-3.10-flash", "gemini-4.0-flash-preview", "gemini-3.10-flash-lite"))
         server.enqueue(answer())
@@ -234,13 +234,13 @@ class GeminiClientTest {
         val recipe = client().extractFromText(src)
 
         assertTrue(recipe.isRecipe)
-        assertEquals(listOf("gemini-test" to "gemini-3.10-flash"), switches)
+        assertEquals(listOf("gemini-test" to "gemini-3.10-flash-lite"), switches)
         assertEquals(3, server.requestCount)
         assertTrue(server.takeRequest().path!!.endsWith("/v1beta/models/gemini-test:generateContent"))
         val list = server.takeRequest()
         assertTrue(list.path!!, list.path!!.startsWith("/v1beta/models?"))
         assertEquals("test-key", list.getHeader("x-goog-api-key"))
-        assertTrue(server.takeRequest().path!!.endsWith("/v1beta/models/gemini-3.10-flash:generateContent"))
+        assertTrue(server.takeRequest().path!!.endsWith("/v1beta/models/gemini-3.10-flash-lite:generateContent"))
     }
 
     @Test fun replacementFailingTooIsBadModelWithoutAThirdTry() = runBlocking {
