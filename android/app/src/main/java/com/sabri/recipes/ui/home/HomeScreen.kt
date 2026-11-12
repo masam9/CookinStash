@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -91,6 +92,8 @@ fun HomeScreen(
     val categories by vm.categories.collectAsState()
     val recipes by vm.recipes.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    val settings = appContainer().settings
+    val modelNotice by settings.modelSwitchNotice.collectAsState()
 
     Scaffold(
         topBar = {
@@ -114,6 +117,18 @@ fun HomeScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            // One-time notice after the app replaced a retired AI model by itself.
+            modelNotice?.let { notice ->
+                Card(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                    Row(
+                        Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(notice, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { settings.setModelSwitchNotice(null) }) { Text("OK") }
+                    }
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { vm.query.value = it },

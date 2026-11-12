@@ -7,6 +7,7 @@ import com.sabri.recipes.data.model.IngredientDto
 import com.sabri.recipes.data.model.RecipeDto
 import com.sabri.recipes.data.model.SourceContent
 import com.sabri.recipes.data.model.SourceDto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -88,10 +89,16 @@ class GeminiClient(
     private val pollIntervalMs: Long = 2_000,
     private val processingTimeoutMs: Long = 120_000,
     private val inlineMaxBytes: Long = INLINE_MAX_BYTES,
+    /** Called when a retired model was replaced: (old model id, new model id). */
+    private val onModelSwitched: (old: String, new: String) -> Unit = { _, _ -> },
 ) : RecipeAi {
 
+    /**
+     * Always the first call of an extraction, so this is where a retired model is noticed and
+     * replaced (see [generateWithFallback]). The later video passes use the model that worked here.
+     */
     override suspend fun extractFromText(src: SourceContent): ExtractedRecipe =
-        generate(listOf(textPart(contextText(src))))
+        generateWithFallback(listOf(textPart(contextText(src))))
 
     override suspend fun extractFromYoutube(src: SourceContent): ExtractedRecipe {
         val video = buildJsonObject { putJsonObject("fileData") { put("fileUri", src.url) } }
@@ -134,9 +141,54 @@ class GeminiClient(
 
     // ── generateContent ────────────────────────────────────────────────────────
 
-    private suspend fun generate(parts: List<JsonObject>, inline: Pair<File, String>? = null): ExtractedRecipe {
+    /**
+     * [generate], plus the automatic model switch: when Google says the model is retired or
+     * unavailable (`bad_model`), pick the newest stable Flash model the key can use, report it via
+     * [onModelSwitched] and retry once. One replacement at most, never a loop; every other error
+     * (busy, key, network, location, …) is thrown as it is.
+     */
+    private suspend fun generateWithFallback(parts: List<JsonObject>): ExtractedRecipe {
+        val failed = currentModel()
+        try {
+            return generate(parts, modelName = failed)
+        } catch (e: ExtractException) {
+            if (e.code != "bad_model") throw e
+            val models = try {
+                GeminiModels.list(requireKey(), baseUrl)
+            } catch (listError: Exception) {
+                if (listError is CancellationException) throw listError
+                Log.w(TAG, "couldn't load the model list for a replacement: ${listError.message}")
+                emptyList()
+            }
+            val replacement = ModelPicker.newestStableFlash(models, exclude = failed) ?: throw e
+            Log.i(TAG, "model $failed is unavailable, switching to ${replacement.id}")
+            onModelSwitched(failed, replacement.id)
+            return generate(parts, modelName = replacement.id)
+        }
+    }
+
+    private fun currentModel() = model().trim().removePrefix("models/")
+
+    private suspend fun generate(
+        parts: List<JsonObject>,
+        inline: Pair<File, String>? = null,
+        modelName: String = currentModel(),
+    ): ExtractedRecipe = try {
+        generateOnce(parts, inline, modelName, lowThinking = modelName in LOW_THINKING_MODELS)
+    } catch (e: ExtractException) {
+        // Safety net: if Google ever rejects the thinking setting, ask again without it.
+        if (modelName !in LOW_THINKING_MODELS || e.code != "llm_error" || e.detail?.contains("thinking", ignoreCase = true) != true) throw e
+        Log.w(TAG, "thinking setting rejected, retrying without it")
+        generateOnce(parts, inline, modelName, lowThinking = false)
+    }
+
+    private suspend fun generateOnce(
+        parts: List<JsonObject>,
+        inline: Pair<File, String>?,
+        modelName: String,
+        lowThinking: Boolean,
+    ): ExtractedRecipe {
         val key = requireKey()
-        val modelName = model().trim().removePrefix("models/")
         val body = buildJsonObject {
             putJsonObject("systemInstruction") {
                 putJsonArray("parts") { addJsonObject { put("text", GeminiPrompt.SYSTEM) } }
@@ -150,6 +202,8 @@ class GeminiClient(
             putJsonObject("generationConfig") {
                 put("responseMimeType", "application/json")
                 put("responseJsonSchema", RESPONSE_SCHEMA)
+                // Pulling a recipe out of a caption is a simple task: less thinking = faster, less quota.
+                if (lowThinking) putJsonObject("thinkingConfig") { put("thinkingLevel", "LOW") }
             }
         }
         val url = baseUrl.newBuilder()
@@ -269,6 +323,12 @@ class GeminiClient(
 
         private val RESPONSE_SCHEMA: JsonElement by lazy { AppJson.parseToJsonElement(GeminiPrompt.RESPONSE_SCHEMA) }
 
+        /**
+         * Models that think by default and document `thinkingLevel: LOW` as their lowest level.
+         * Only listed models get the setting, because other models reject or ignore it.
+         */
+        private val LOW_THINKING_MODELS = setOf("gemini-3.8-flash")
+
         private const val INLINE_MARKER = "__INLINE_VIDEO_DATA__"
         private val INLINE_PLACEHOLDER_PART = buildJsonObject {
             putJsonObject("inlineData") {
@@ -300,6 +360,11 @@ class GeminiClient(
             else -> "video/mp4"
         }
 
+        /** With "models/" in Google's message, these mean: this model can't be used (any more). */
+        private val MODEL_GONE = listOf(
+            "not found", "is not supported", "no longer available", "deprecated", "retired", "shut down",
+        )
+
         /** `error.status` and `error.message` from Google's error body (empty strings when missing). */
         internal fun googleError(body: String): Pair<String, String> {
             val error = runCatching {
@@ -320,7 +385,7 @@ class GeminiClient(
             val detail = listOf("HTTP $code", status, message).filter { it.isNotEmpty() }.joinToString(" · ")
             val msg = message.lowercase()
             val keyProblem = "api key" in msg || "api_key" in body.lowercase()
-            val modelProblem = "models/" in msg && ("not found" in msg || "is not supported" in msg)
+            val modelProblem = "models/" in msg && MODEL_GONE.any { it in msg }
             val locationProblem = status.equals("FAILED_PRECONDITION", ignoreCase = true) &&
                 ("location" in msg || "not supported" in msg)
             fun error(errorCode: String, text: String) = ExtractException(errorCode, text, detail)
@@ -332,7 +397,7 @@ class GeminiClient(
                 locationProblem -> error("location_unsupported", "Gemini isn't available in your current country or region.")
                 code == 404 && modelProblem -> error(
                     "bad_model",
-                    "Gemini model \"$modelName\" isn't available for your key. " +
+                    "Gemini model \"$modelName\" isn't available anymore. " +
                         "Pick another model in Settings (tip: \"Load all models for my key\").",
                 )
                 code == 404 -> error("llm_error", "Gemini couldn't complete the request (404). See details below.")

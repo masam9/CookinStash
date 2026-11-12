@@ -143,7 +143,15 @@ fun AddRecipeScreen(
         if (link.isBlank()) clipboardUrl(context)?.let { link = it }
     }
     LaunchedEffect(state) {
-        (state as? AddState.Done)?.let { onImported(it.recipeId) }
+        (state as? AddState.Done)?.let { done ->
+            // The app replaced a retired AI model during this import: say so once. A toast, because
+            // it stays visible while the recipe screen opens.
+            app.settings.modelSwitchNotice.value?.let { notice ->
+                Toast.makeText(context, notice, Toast.LENGTH_LONG).show()
+                app.settings.setModelSwitchNotice(null)
+            }
+            onImported(done.recipeId)
+        }
     }
 
     Scaffold(
