@@ -50,7 +50,8 @@ import kotlinx.coroutines.launch
 
 /** Shown in the model picker before "Load my models" is tapped. Any model id can also be typed. */
 private val SUGGESTED_MODELS = listOf(
-    GeminiModels.Model("gemini-3.8-flash", "Gemini 3.8 Flash (default)"),
+    GeminiModels.Model("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (default, fast)"),
+    GeminiModels.Model("gemini-3.8-flash", "Gemini 3.8 Flash (smarter, but slower)"),
     GeminiModels.Model("gemini-flash-latest", "Gemini Flash · latest (experimental, can change without notice)"),
 )
 

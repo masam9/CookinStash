@@ -26,7 +26,7 @@ class Settings(context: Context) {
         get() = secrets.get("gemini_api_key").orEmpty()
         set(value) = secrets.put("gemini_api_key", value.filterNot { it.isWhitespace() })
 
-    /** Gemini model id, e.g. "gemini-3.8-flash". Blank = [DEFAULT_MODEL]. */
+    /** Gemini model id, e.g. "gemini-3.5-flash-lite". Blank = [DEFAULT_MODEL]. */
     var geminiModel: String
         get() = prefs.getString("gemini_model", "") ?: ""
         set(value) = prefs.edit().putString("gemini_model", value.trim().removePrefix("models/")).apply()
@@ -49,6 +49,10 @@ class Settings(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-3.8-flash"
+        /**
+         * Flash-Lite on purpose: reading a recipe from a caption or a short video is a simple task,
+         * and the bigger Flash model was too slow for videos in practice (requests timed out).
+         */
+        const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     }
 }
