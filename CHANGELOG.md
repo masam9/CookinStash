@@ -3,6 +3,26 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [0.5.0] - 2026-11-13
+
+### Added
+- New "Cookbook" look across the whole app: warm colors, big recipe pictures and serif headings (#21)
+- Home: switch between big cards and a compact grid
+- Add recipe: the loading screen now shows what is happening step by step, and tells you that you can leave the app while it works
+- Settings: "Use my wallpaper colors" switch (Android 12 and newer), off by default
+- Recipes without a picture, or whose picture can't be loaded, show their first letter instead of an empty box
+
+### Changed
+- CookinStash now uses its own green and yellow on every Android version instead of the wallpaper colors
+- Categories and Settings are one tap away from the home screen instead of hidden in a menu
+- Recipe screen: the picture is larger, and Ingredients / Steps is a clearer switch
+- Bigger buttons and stronger text contrast for easier reading, in light and dark mode
+
+### Fixed
+- The screen now stays on as soon as you open the Steps tab, not only after scrolling to the end of a long recipe
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.4.0...v0.5.0
+
 ## [0.4.0] - 2026-11-12
 
 An important update: please install it before December 1, when Google switches off the old

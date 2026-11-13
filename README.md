@@ -39,9 +39,10 @@ ticking checklist of ingredients, a servings calculator and your own categories.
 | Save from a link | Open CookinStash, tap **Add recipe**, paste the link, tap **Get recipe**. |
 | Change the number of servings | On a recipe, use **−** / **+** next to "servings". All amounts update. |
 | Tick off ingredients | Tap an ingredient. **Uncheck** clears all ticks. |
-| Send the shopping list to someone | On a recipe tap the **share** icon (top right), or **Copy**. |
-| Put a recipe in a category | On a recipe tap **+ Add to category** (or **Change**). |
-| Manage categories | Home screen → **⋮ → Categories**. |
+| Send the shopping list to someone | On a recipe tap the **share** icon (top right), or the **copy** icon next to the servings. |
+| Put a recipe in a category | On a recipe tap the categories under the title (or **Add to category**). |
+| Manage categories | Home screen → **tag** icon (top right). |
+| Switch between big cards and a grid | Home screen → the first icon (top right). |
 | Fix a mistake | On a recipe tap the **pencil** icon. |
 | Find a recipe | Search on the home screen by name or ingredient, or tap a category chip. |
 | The post couldn't be read | Tap **Paste text** and paste the caption, or **Type it myself**. |
@@ -78,7 +79,7 @@ Everything runs on your phone. There is no server and no computer involved.
 
 1. Install the APK from the [Releases page](https://github.com/masam9/CookinStash/releases) on your phone.
 2. Get a free Gemini API key at **https://aistudio.google.com/apikey**.
-3. Open CookinStash → **⋮ → Settings**, paste the key, pick a model and tap **Save**.
+3. Open CookinStash → **Settings** icon (top right), paste the key, pick a model and tap **Save**.
 4. Share a cooking video to CookinStash.
 
 Want to build it yourself? **[docs/SETUP.md](docs/SETUP.md)** walks you through it from scratch.

@@ -149,7 +149,7 @@ arm64 and x86_64 (for the emulator); release builds are arm64 only.
 
 ### 4c. Gemini key and model in the app
 
-In **⋮ → Settings → Gemini AI**:
+In **Settings** (icon at the top right of the home screen) **→ Gemini AI**:
 
 1. Paste your key into **Gemini API key** (tap **Show** to check it).
 2. Pick a **Gemini model**, or tap **Load all models for my key** to list every Gemini model your key can
