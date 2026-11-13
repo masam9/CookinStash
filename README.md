@@ -118,6 +118,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) reads the posts and downloads the videos.
 - [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) (GPL-3.0) runs yt-dlp and Python on Android.
+- [Fraunces](https://github.com/undercasetype/Fraunces) (SIL Open Font License 1.1, see [docs/licenses/OFL.txt](docs/licenses/OFL.txt)) is the font of the headings. The app bundles a static SemiBold cut of it.
 
 ## License
 
