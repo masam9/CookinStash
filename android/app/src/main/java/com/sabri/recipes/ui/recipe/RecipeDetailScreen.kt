@@ -43,6 +43,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -106,7 +107,9 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
     val item = data
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Surface, not a plain Box: it sets the text and icon color for the background (onBackground).
+    // Without it, texts without an own color fell back to black, unreadable in dark mode.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Box(Modifier.fillMaxSize()) {
         if (item == null) return@Box
         val r = item.recipe
         val base = r.servings
@@ -156,7 +159,7 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 32.dp + bottomInset)) { content() }
             }
         }
-    }
+    } }
 
     if (confirmDelete) {
         AlertDialog(

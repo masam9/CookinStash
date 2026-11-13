@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -176,7 +175,7 @@ fun HomeScreen(
                         item = item,
                         compact = compact,
                         onClick = { onOpen(item.recipe.id) },
-                        modifier = Modifier.padding(bottom = if (compact) 18.dp else 22.dp),
+                        modifier = Modifier.padding(bottom = if (compact) 8.dp else 12.dp),
                     )
                 }
             }
@@ -272,6 +271,10 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
     )
 }
 
+/**
+ * The whole card is one tap target with a rounded ripple. The text sits a few dp inside the card, so
+ * the rounded bottom corners never cut into it (they did when the text went right to the edge).
+ */
 @Composable
 private fun RecipeCard(item: RecipeWithDetails, compact: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val r = item.recipe
@@ -286,19 +289,20 @@ private fun RecipeCard(item: RecipeWithDetails, compact: Boolean, onClick: () ->
             modifier = Modifier.fillMaxWidth().height(if (compact) 118.dp else 188.dp),
             shape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large,
         )
-        Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
-        Text(
-            r.title,
-            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            RecipeSummary.cardLine(r.prepMinutes, r.cookMinutes, item.ingredients.size, r.platform, compact),
-            Modifier.padding(top = if (compact) 2.dp else 4.dp),
-            style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = if (compact) 8.dp else 10.dp, bottom = 10.dp)) {
+            Text(
+                r.title,
+                style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                RecipeSummary.cardLine(r.prepMinutes, r.cookMinutes, item.ingredients.size, r.platform, compact),
+                Modifier.padding(top = if (compact) 2.dp else 4.dp),
+                style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
