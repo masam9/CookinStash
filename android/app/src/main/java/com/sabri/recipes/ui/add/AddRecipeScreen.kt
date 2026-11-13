@@ -5,33 +5,35 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,18 +43,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.WorkInfo
+import com.sabri.recipes.R
 import com.sabri.recipes.RecipeApp
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.model.ExtractException
+import com.sabri.recipes.domain.ImportStage
 import com.sabri.recipes.domain.UrlParser
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.ActionRow
+import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.CookTopBar
+import com.sabri.recipes.ui.components.LabeledField
+import com.sabri.recipes.ui.components.MainButton
+import com.sabri.recipes.ui.components.NoticeCard
 import com.sabri.recipes.work.ExtractWork
 import com.sabri.recipes.work.ExtractWorker
 import kotlinx.coroutines.CancellationException
@@ -62,7 +80,8 @@ import kotlinx.coroutines.launch
 
 sealed interface AddState {
     data object Idle : AddState
-    data object Working : AddState
+    /** [stage] is null for pasted text, which has no steps to show. */
+    data class Working(val stage: ImportStage?) : AddState
     data class Done(val recipeId: Long) : AddState
     data class Failed(val code: String, val message: String, val detail: String? = null) : AddState
 }
@@ -74,12 +93,14 @@ class AddViewModel(private val app: RecipeApp) : ViewModel() {
 
     /**
      * Links run in [ExtractWorker], so the import survives leaving the app; this screen just watches
-     * the result while it's open.
+     * the result (and the stage the worker reports) while it's open.
      */
-    fun importLink(text: String) = launchImport {
+    fun importLink(text: String) = launchImport(AddState.Working(ImportStage.READING)) {
         repo.existingFor(text) ?: run {
             val run = ExtractWork.enqueue(app, text)
-            val info = ExtractWork.awaitResult(app, run)
+            val info = ExtractWork.awaitResult(app, run) { stage ->
+                if (state.value is AddState.Working) state.value = AddState.Working(stage)
+            }
             val id = info.outputData.getLong(ExtractWorker.KEY_RECIPE_ID, 0L)
             if (info.state == WorkInfo.State.SUCCEEDED && id > 0) {
                 id
@@ -94,12 +115,12 @@ class AddViewModel(private val app: RecipeApp) : ViewModel() {
     }
 
     /** Pasted text is quick, so it runs right here. */
-    fun importText(text: String, url: String?) = launchImport { repo.importFromText(text, url) }
+    fun importText(text: String, url: String?) = launchImport(AddState.Working(stage = null)) { repo.importFromText(text, url) }
 
-    private fun launchImport(block: suspend () -> Long) {
-        if (state.value == AddState.Working) return
+    private fun launchImport(working: AddState.Working, block: suspend () -> Long) {
+        if (state.value is AddState.Working) return
         job = viewModelScope.launch {
-            state.value = AddState.Working
+            state.value = working
             state.value = try {
                 AddState.Done(block())
             } catch (e: CancellationException) {
@@ -114,7 +135,6 @@ class AddViewModel(private val app: RecipeApp) : ViewModel() {
     fun reset() { state.value = AddState.Idle }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddRecipeScreen(
     initialText: String?,
@@ -130,6 +150,7 @@ fun AddRecipeScreen(
     val context = LocalContext.current
 
     var link by rememberSaveable { mutableStateOf(initialText.orEmpty()) }
+    var fromClipboard by rememberSaveable { mutableStateOf(false) }
     var pasteMode by rememberSaveable { mutableStateOf(false) }
     var caption by rememberSaveable { mutableStateOf("") }
 
@@ -140,7 +161,7 @@ fun AddRecipeScreen(
     }
     // Opened manually: offer a link from the clipboard.
     LaunchedEffect(Unit) {
-        if (link.isBlank()) clipboardUrl(context)?.let { link = it }
+        if (link.isBlank()) clipboardUrl(context)?.let { link = it; fromClipboard = true }
     }
     LaunchedEffect(state) {
         (state as? AddState.Done)?.let { done ->
@@ -155,98 +176,244 @@ fun AddRecipeScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Add recipe") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { CookTopBar("Add recipe", onBack) },
     ) { padding ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (state == AddState.Working) {
-                Working(pasteMode)
+            (state as? AddState.Working)?.let { working ->
+                val stage = working.stage
+                if (stage == null) WorkingOnText() else WorkingOnLink(link, stage)
                 return@Column
             }
+            val failure = state as? AddState.Failed
+            val retry = { if (pasteMode) vm.importText(caption, UrlParser.findUrl(link)) else vm.importLink(link) }
 
             if (!pasteMode) {
                 Text("Paste a link from Instagram, TikTok or YouTube.", style = MaterialTheme.typography.bodyLarge)
-                OutlinedTextField(
+                LabeledField(
+                    label = "Link",
                     value = link,
-                    onValueChange = { link = it; if (state is AddState.Failed) vm.reset() },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Link") },
-                    singleLine = true,
+                    onValueChange = { link = it; fromClipboard = false; if (state is AddState.Failed) vm.reset() },
+                    helper = if (fromClipboard) "Found in your clipboard." else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 )
-                Button(
-                    onClick = { vm.importLink(link) },
-                    enabled = UrlParser.findUrl(link) != null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Get recipe") }
+                MainButton("Get recipe", onClick = { vm.importLink(link) }, enabled = UrlParser.findUrl(link) != null)
             } else {
-                Text("Paste the recipe text (e.g. the post caption). The ingredients will be pulled out for you.")
-                OutlinedTextField(
+                Text(
+                    "Paste the recipe text, for example the caption of the post. The ingredients are pulled out for you.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                LabeledField(
+                    label = "Recipe text",
                     value = caption,
                     onValueChange = { caption = it },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp),
-                    label = { Text("Recipe text") },
+                    singleLine = false,
+                    minLines = 8,
                 )
-                Button(
+                MainButton(
+                    "Extract ingredients",
                     onClick = { vm.importText(caption, UrlParser.findUrl(link)) },
                     enabled = caption.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Extract ingredients") }
+                )
             }
 
-            (state as? AddState.Failed)?.let { f ->
+            val second = failure?.let { secondAction(it.code) }
+            failure?.let { f ->
                 ErrorCard(
                     failure = f,
-                    onRetry = { if (pasteMode) vm.importText(caption, UrlParser.findUrl(link)) else vm.importLink(link) },
+                    second = second,
+                    onRetry = retry,
                     onPaste = { pasteMode = true; vm.reset() },
                     onSettings = onSettings,
                 )
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { pasteMode = !pasteMode; vm.reset() }) {
-                    Text(if (pasteMode) "Use a link instead" else "Paste recipe text")
+            Column(Modifier.padding(top = 8.dp)) {
+                Text(
+                    "Other ways to add",
+                    Modifier.padding(bottom = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (pasteMode) {
+                    ActionRow(R.drawable.ic_link, "Use a link instead") { pasteMode = false; vm.reset() }
+                } else if (second != SecondAction.PASTE) {
+                    // When the error card already offers "Paste text", the row would say the same.
+                    ActionRow(R.drawable.ic_notes, "Paste recipe text") { pasteMode = true; vm.reset() }
                 }
-                TextButton(onClick = onManual) { Text("Type it myself") }
+                ActionRow(R.drawable.ic_edit, "Type it myself", onManual)
             }
         }
     }
 }
 
+/** Link import: headline, the link, the three steps, and that the app may be left. */
 @Composable
-private fun Working(fromText: Boolean) {
+private fun WorkingOnLink(sharedText: String, stage: ImportStage) {
+    val url = UrlParser.findUrl(sharedText)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CircularProgressIndicator(
+            Modifier.size(64.dp),
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 6.dp,
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
+            strokeCap = StrokeCap.Round,
+        )
+        Text("Reading your recipe", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        if (url != null) {
+            Text(
+                "${UrlParser.platformLabel(UrlParser.platformOf(url))} · ${UrlParser.shortLink(url)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            StageRow("Got the video", ImportStage.READING.statusWhile(stage))
+            StageRow("Gemini is watching it", ImportStage.GEMINI.statusWhile(stage))
+            StageRow("Writing down ingredients and steps", ImportStage.SAVING.statusWhile(stage))
+        }
+    }
+    NoticeCard("You can leave the app. You get a notification when the recipe is ready.", icon = R.drawable.ic_bell)
+    Text(
+        "This can take up to a minute.",
+        Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** One step: filled circle with a check when done, a small spinner and bold text while running, an empty circle while waiting. */
+@Composable
+private fun StageRow(label: String, status: ImportStage.Status) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .semantics(mergeDescendants = true) {
+                stateDescription = when (status) {
+                    ImportStage.Status.DONE -> "Done"
+                    ImportStage.Status.CURRENT -> "In progress"
+                    ImportStage.Status.WAITING -> "Not started"
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            when (status) {
+                ImportStage.Status.DONE -> Box(
+                    Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { CookIcon(R.drawable.ic_check, null, tint = MaterialTheme.colorScheme.onPrimary, size = 16.dp) }
+                ImportStage.Status.CURRENT -> CircularProgressIndicator(
+                    Modifier.size(20.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    strokeCap = StrokeCap.Round,
+                )
+                ImportStage.Status.WAITING -> Box(
+                    Modifier.size(24.dp).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                )
+            }
+        }
+        Text(
+            label,
+            Modifier.weight(1f).padding(vertical = 12.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (status == ImportStage.Status.CURRENT) FontWeight.Bold else FontWeight.Normal,
+            color = if (status == ImportStage.Status.WAITING) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** Pasted text: no steps, just the spinner. */
+@Composable
+private fun WorkingOnText() {
     Column(
         Modifier.fillMaxWidth().padding(top = 64.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        CircularProgressIndicator()
-        Text(if (fromText) "Reading the recipe…" else "Reading the post and finding the ingredients…")
-        Text("This can take a few seconds.", style = MaterialTheme.typography.bodySmall)
+        CircularProgressIndicator(
+            Modifier.size(48.dp),
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 5.dp,
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
+            strokeCap = StrokeCap.Round,
+        )
+        Text("Reading the recipe…", style = MaterialTheme.typography.bodyLarge)
     }
 }
 
+private enum class SecondAction { SETTINGS, PASTE }
+
+/** Same rules as before: Settings for key and model errors, nothing for no connection, else Paste text. */
+private fun secondAction(code: String): SecondAction? = when (code) {
+    "no_api_key", "bad_api_key", "bad_model" -> SecondAction.SETTINGS
+    "network" -> null // pasting text needs the internet too; Retry is the way out
+    // location_unsupported: Settings can't help; pasted text also goes to Gemini, but may be worth a try.
+    else -> SecondAction.PASTE
+}
+
 @Composable
-private fun ErrorCard(failure: AddState.Failed, onRetry: () -> Unit, onPaste: () -> Unit, onSettings: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(failure.message, color = MaterialTheme.colorScheme.onErrorContainer)
+private fun ErrorCard(
+    failure: AddState.Failed,
+    second: SecondAction?,
+    onRetry: () -> Unit,
+    onPaste: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val container = MaterialTheme.colorScheme.errorContainer
+    val content = MaterialTheme.colorScheme.onErrorContainer
+    Surface(
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.medium,
+        color = container,
+        contentColor = content,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CookIcon(R.drawable.ic_error, null)
+                Text(failure.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onRetry) { Text("Retry") }
-                when (failure.code) {
-                    "no_api_key", "bad_api_key", "bad_model" -> OutlinedButton(onClick = onSettings) { Text("Settings") }
-                    "network" -> Unit // pasting text needs the internet too; Retry is the way out
-                    // location_unsupported: Settings can't help; pasted text also goes to Gemini, but may be worth a try.
-                    else -> OutlinedButton(onClick = onPaste) { Text("Paste text") }
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = content, contentColor = container),
+                ) { Text("Retry", style = MaterialTheme.typography.labelLarge) }
+                if (second != null) {
+                    OutlinedButton(
+                        onClick = if (second == SecondAction.SETTINGS) onSettings else onPaste,
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, content),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = content),
+                    ) {
+                        Text(if (second == SecondAction.SETTINGS) "Settings" else "Paste text", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
-            failure.detail?.let { ErrorDetails(it) }
+            if (failure.detail != null) ErrorDetails(failure.detail) else Spacer(Modifier.size(10.dp))
         }
     }
 }
@@ -256,18 +423,19 @@ private fun ErrorCard(failure: AddState.Failed, onRetry: () -> Unit, onPaste: ()
 private fun ErrorDetails(detail: String) {
     val context = LocalContext.current
     var expanded by rememberSaveable(detail) { mutableStateOf(false) }
-    val color = MaterialTheme.colorScheme.onErrorContainer
-    Column {
-        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-            Text(if (expanded) "Hide details" else "Details", color = color, style = MaterialTheme.typography.labelMedium)
+    Column(horizontalAlignment = Alignment.Start) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            contentPadding = PaddingValues(horizontal = 0.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+        ) {
+            Text(if (expanded) "Hide details" else "Details", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(4.dp))
+            CookIcon(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down, null, size = 18.dp)
         }
         if (expanded) {
             SelectionContainer {
-                Text(
-                    detail,
-                    color = color,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
+                Text(detail, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
             }
             TextButton(
                 onClick = {
@@ -279,7 +447,8 @@ private fun ErrorDetails(detail: String) {
                     }
                 },
                 contentPadding = PaddingValues(horizontal = 0.dp),
-            ) { Text("Copy", color = color, style = MaterialTheme.typography.labelMedium) }
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+            ) { Text("Copy", style = MaterialTheme.typography.labelLarge) }
         }
     }
 }

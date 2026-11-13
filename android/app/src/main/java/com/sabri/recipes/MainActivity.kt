@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import com.sabri.recipes.ui.AppNavHost
 import com.sabri.recipes.ui.LaunchRequest
@@ -26,8 +28,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
+        val settings = (application as RecipeApp).settings
         setContent {
-            RecipeTheme {
+            val wallpaperColors by settings.useWallpaperColors.collectAsState()
+            RecipeTheme(useWallpaperColors = wallpaperColors) {
                 AppNavHost(
                     launch = launch.value,
                     onLaunchHandled = { launch.value = null },

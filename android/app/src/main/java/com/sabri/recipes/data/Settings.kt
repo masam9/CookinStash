@@ -4,7 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Gemini key and model, editable in the Settings screen. Saved on the phone. */
+/** Gemini key and model, the colors and the home layout, editable in the app. Saved on the phone. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val secrets = SecretStore(context)
@@ -46,6 +46,26 @@ class Settings(context: Context) {
     fun setModelSwitchNotice(text: String?) {
         prefs.edit().apply { if (text == null) remove("model_switch_notice") else putString("model_switch_notice", text) }.apply()
         notice.value = text
+    }
+
+    private val wallpaperColors = MutableStateFlow(prefs.getBoolean("use_wallpaper_colors", false))
+
+    /** Off (default): the CookinStash colors. On: the wallpaper colors, Android 12 and newer. */
+    val useWallpaperColors: StateFlow<Boolean> get() = wallpaperColors
+
+    fun setUseWallpaperColors(on: Boolean) {
+        prefs.edit().putBoolean("use_wallpaper_colors", on).apply()
+        wallpaperColors.value = on
+    }
+
+    private val compactHome = MutableStateFlow(prefs.getBoolean("home_compact", false))
+
+    /** Home screen layout: big cards (default) or the compact 2-column grid. */
+    val homeCompact: StateFlow<Boolean> get() = compactHome
+
+    fun setHomeCompact(compact: Boolean) {
+        prefs.edit().putBoolean("home_compact", compact).apply()
+        compactHome.value = compact
     }
 
     companion object {

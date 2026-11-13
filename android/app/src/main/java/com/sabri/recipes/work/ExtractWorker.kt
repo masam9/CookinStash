@@ -16,9 +16,11 @@ import androidx.work.await
 import androidx.work.workDataOf
 import com.sabri.recipes.RecipeApp
 import com.sabri.recipes.data.model.ExtractException
+import com.sabri.recipes.domain.ImportStage
 import com.sabri.recipes.domain.UrlParser
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -54,7 +56,8 @@ class ExtractWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val app = applicationContext as RecipeApp
         val repo = app.repository
         return try {
-            val id = repo.existingFor(text) ?: repo.importFromLink(text)
+            val id = repo.existingFor(text)
+                ?: repo.importFromLink(text) { stage -> setProgress(workDataOf(KEY_STAGE to stage.number)) }
             if (shouldNotify(app)) {
                 val title = repo.getRecipe(id)?.recipe?.title ?: "your recipe"
                 Notifications.ready(applicationContext, workName, id, title)
@@ -82,6 +85,8 @@ class ExtractWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         const val KEY_ERROR_CODE = "error_code"
         const val KEY_ERROR_MESSAGE = "error_message"
         const val KEY_ERROR_DETAIL = "error_detail"
+        /** Progress: the current [com.sabri.recipes.domain.ImportStage.number]. */
+        const val KEY_STAGE = "stage"
     }
 }
 
@@ -111,12 +116,16 @@ object ExtractWork {
         return Run(name, running?.id ?: request.id)
     }
 
-    /** Waits for [run] to finish while marking it as watched (so the worker skips its notification). */
-    suspend fun awaitResult(context: Context, run: Run): WorkInfo {
+    /**
+     * Waits for [run] to finish while marking it as watched (so the worker skips its notification).
+     * [onStage] gets each progress stage the worker reports on the way.
+     */
+    suspend fun awaitResult(context: Context, run: Run, onStage: (ImportStage) -> Unit = {}): WorkInfo {
         watched.add(run.name)
         try {
             return WorkManager.getInstance(context).getWorkInfoByIdFlow(run.id)
                 .filterNotNull()
+                .onEach { info -> ImportStage.fromNumber(info.progress.getInt(ExtractWorker.KEY_STAGE, 0))?.let(onStage) }
                 .first { it.state.isFinished }
         } finally {
             watched.remove(run.name)

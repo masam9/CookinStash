@@ -7,6 +7,7 @@ import com.sabri.recipes.data.db.RecipeEntity
 import com.sabri.recipes.data.db.RecipeWithDetails
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.RecipeDto
+import com.sabri.recipes.domain.ImportStage
 import com.sabri.recipes.domain.UrlParser
 import kotlinx.coroutines.flow.Flow
 
@@ -30,10 +31,13 @@ class RecipeRepository(
         return recipes.findIdBySourceUrl(UrlParser.cleanUrl(url)) ?: recipes.findIdBySourceUrl(url)
     }
 
-    /** Extracts the recipe on the phone and saves it. Returns the new recipe id. Throws ExtractException. */
-    suspend fun importFromLink(sharedText: String): Long {
+    /**
+     * Extracts the recipe on the phone and saves it. Returns the new recipe id. Throws ExtractException.
+     * [onStage] reports the progress (see [LocalExtractor.extract]).
+     */
+    suspend fun importFromLink(sharedText: String, onStage: suspend (ImportStage) -> Unit = {}): Long {
         val dto = try {
-            extractor.extract(sharedText)
+            extractor.extract(sharedText, onStage)
         } catch (t: Throwable) {
             throw ExtractException.from(t)
         }

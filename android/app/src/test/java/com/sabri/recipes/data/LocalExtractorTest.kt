@@ -6,6 +6,7 @@ import com.sabri.recipes.data.model.IngredientDto
 import com.sabri.recipes.data.model.SourceContent
 import com.sabri.recipes.data.remote.ExtractedRecipe
 import com.sabri.recipes.data.remote.RecipeAi
+import com.sabri.recipes.domain.ImportStage
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -125,6 +126,43 @@ class LocalExtractorTest {
         ai.youtubeError = ExtractException("busy", "Gemini is overloaded right now.", detail = "HTTP 503")
 
         expectCode("busy") { extractor.extract("https://youtu.be/abc") }
+    }
+
+    // ── progress stages ────────────────────────────────────────────────────────
+
+    private suspend fun stagesOf(text: String): List<ImportStage> {
+        val stages = mutableListOf<ImportStage>()
+        extractor.extract(text) { stages += it }
+        return stages
+    }
+
+    @Test fun youtubeStage1EndsWhenThePostIsRead() = runBlocking<Unit> {
+        reader.platform = "youtube"
+        ai.caption = good
+        assertEquals(listOf(ImportStage.READING, ImportStage.GEMINI, ImportStage.SAVING), stagesOf("https://youtu.be/abc"))
+    }
+
+    @Test fun tiktokWithAGoodCaptionNeverWaitsForTheVideo() = runBlocking<Unit> {
+        reader.platform = "tiktok"
+        reader.downloadHangs = true
+        ai.caption = good
+        assertEquals(listOf(ImportStage.READING, ImportStage.SAVING), stagesOf("https://www.tiktok.com/@chef/video/1"))
+    }
+
+    @Test fun tiktokVideoPassGoesThroughAllStages() = runBlocking<Unit> {
+        reader.platform = "tiktok"
+        ai.caption = none
+        ai.video = good
+        assertEquals(listOf(ImportStage.READING, ImportStage.GEMINI, ImportStage.SAVING), stagesOf("https://www.tiktok.com/@chef/video/1"))
+    }
+
+    @Test fun aFailedImportStopsAtItsStage() = runBlocking<Unit> {
+        reader.platform = "youtube"
+        ai.caption = none
+        ai.video = none
+        val stages = mutableListOf<ImportStage>()
+        expectCode("no_recipe") { extractor.extract("https://youtu.be/abc") { stages += it } }
+        assertEquals(listOf(ImportStage.READING, ImportStage.GEMINI), stages)
     }
 
     @Test fun noRecipeAnywhereIsNoRecipe() = runBlocking<Unit> {

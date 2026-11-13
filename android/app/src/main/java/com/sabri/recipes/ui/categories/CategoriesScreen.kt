@@ -3,6 +3,7 @@ package com.sabri.recipes.ui.categories
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,27 +11,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,12 +34,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.sabri.recipes.R
+import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.CategoryEntity
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.CookTopBar
+import com.sabri.recipes.ui.components.LabeledField
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesScreen(onBack: () -> Unit) {
     val repo = appContainer().repository
@@ -56,35 +55,61 @@ fun CategoriesScreen(onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<CategoryEntity?>(null) }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Categories") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { CookTopBar("Categories", onBack) },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { creating = true },
+                icon = { CookIcon(R.drawable.ic_add, null) },
+                text = { Text("New category", style = MaterialTheme.typography.labelLarge) },
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
             )
         },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { creating = true }) { Icon(Icons.Default.Add, "New category") }
-        },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            items(categories, key = { it.id }) { c ->
-                val index = categories.indexOf(c)
-                ListItem(
-                    modifier = Modifier.clickable { editing = c },
-                    headlineContent = { Text("${c.emoji} ${c.name}".trim()) },
-                    trailingContent = {
-                        Row {
-                            IconButton(onClick = { scope.launch { swap(repo, categories, index, index - 1) } }, enabled = index > 0) {
-                                Icon(Icons.Default.KeyboardArrowUp, "Move up")
-                            }
-                            IconButton(
-                                onClick = { scope.launch { swap(repo, categories, index, index + 1) } },
-                                enabled = index < categories.lastIndex,
-                            ) { Icon(Icons.Default.KeyboardArrowDown, "Move down") }
-                            IconButton(onClick = { deleting = c }) { Icon(Icons.Default.Delete, "Delete") }
-                        }
-                    },
-                )
+        LazyColumn(
+            Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 96.dp), // room for the FAB
+        ) {
+            item(key = "hint") {
+                Column {
+                    Text(
+                        "Tap a name to rename it.",
+                        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+            itemsIndexed(categories, key = { _, c -> c.id }) { index, c ->
+                val name = "${c.emoji} ${c.name}".trim()
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            name,
+                            Modifier.weight(1f)
+                                .clickable(onClickLabel = "Rename", role = Role.Button) { editing = c }
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 12.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        IconButton(
+                            onClick = { scope.launch { swap(repo, categories, index, index - 1) } },
+                            enabled = index > 0,
+                        ) { CookIcon(R.drawable.ic_chevron_up, "Move ${c.name} up") }
+                        IconButton(
+                            onClick = { scope.launch { swap(repo, categories, index, index + 1) } },
+                            enabled = index < categories.lastIndex,
+                        ) { CookIcon(R.drawable.ic_chevron_down, "Move ${c.name} down") }
+                        IconButton(onClick = { deleting = c }) { CookIcon(R.drawable.ic_delete, "Delete ${c.name}") }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         }
     }
@@ -117,7 +142,7 @@ fun CategoriesScreen(onBack: () -> Unit) {
 }
 
 /** Rewrites sortOrder for the whole list after swapping two neighbours. */
-private suspend fun swap(repo: com.sabri.recipes.data.RecipeRepository, list: List<CategoryEntity>, a: Int, b: Int) {
+private suspend fun swap(repo: RecipeRepository, list: List<CategoryEntity>, a: Int, b: Int) {
     if (b !in list.indices) return
     val reordered = list.toMutableList().apply { add(b, removeAt(a)) }
     reordered.forEachIndexed { i, c -> if (c.sortOrder != i) repo.updateCategory(c.copy(sortOrder = i)) }
@@ -132,8 +157,14 @@ fun CategoryEditDialog(title: String, initial: CategoryEntity?, onDismiss: () ->
         title = { Text(title) },
         text = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(emoji, { emoji = it.take(4) }, Modifier.width(72.dp), label = { Text("Emoji") }, singleLine = true)
-                OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text("Name") }, singleLine = true)
+                LabeledField(
+                    "Emoji", emoji, { emoji = it.take(4) }, Modifier.width(80.dp),
+                    container = MaterialTheme.colorScheme.background,
+                )
+                LabeledField(
+                    "Name", name, { name = it }, Modifier.weight(1f),
+                    container = MaterialTheme.colorScheme.background,
+                )
             }
         },
         confirmButton = { TextButton(onClick = { onSave(name, emoji) }, enabled = name.isNotBlank()) { Text("Save") } },
@@ -159,16 +190,32 @@ fun CategoryPickerDialog(
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 all.forEach { c ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { picked = if (c.id in picked) picked - c.id else picked + c.id },
+                        Modifier.fillMaxWidth()
+                            .toggleable(value = c.id in picked, role = Role.Checkbox) {
+                                picked = if (c.id in picked) picked - c.id else picked + c.id
+                            }
+                            .heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Checkbox(checked = c.id in picked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
-                        Text("${c.emoji} ${c.name}".trim())
+                        Checkbox(checked = c.id in picked, onCheckedChange = null)
+                        Text("${c.emoji} ${c.name}".trim(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(newName, { newName = it }, Modifier.weight(1f), placeholder = { Text("New category") }, singleLine = true)
-                    TextButton(onClick = { onCreate(newName, ""); newName = "" }, enabled = newName.isNotBlank()) { Text("Add") }
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                    LabeledField(
+                        label = "New category",
+                        value = newName,
+                        onValueChange = { newName = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = "For example: Soup",
+                        container = MaterialTheme.colorScheme.background,
+                    )
+                    TextButton(
+                        onClick = { onCreate(newName, ""); newName = "" },
+                        enabled = newName.isNotBlank(),
+                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                    ) { Text("Add") }
                 }
             }
         },
