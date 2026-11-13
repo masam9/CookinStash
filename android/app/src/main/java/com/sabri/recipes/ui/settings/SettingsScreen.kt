@@ -2,50 +2,59 @@ package com.sabri.recipes.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.sabri.recipes.R
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.remote.GeminiModels
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.CookTopBar
+import com.sabri.recipes.ui.components.LabeledField
+import com.sabri.recipes.ui.components.LinkButton
+import com.sabri.recipes.ui.components.MainButton
+import com.sabri.recipes.ui.components.SecondaryButton
+import com.sabri.recipes.ui.components.SectionHeading
+import com.sabri.recipes.ui.theme.wallpaperColorsSupported
 import kotlinx.coroutines.launch
 
 /** Shown in the model picker before "Load my models" is tapped. Any model id can also be typed. */
@@ -64,6 +73,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
 
+    val wallpaperColors by settings.useWallpaperColors.collectAsState()
     var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
     var showKey by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(settings.geminiModel) }
@@ -79,60 +89,85 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
+        topBar = { CookTopBar("Settings", onBack) },
     ) { padding ->
         Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(padding).verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // ── Appearance (dynamic colors exist from Android 12 on) ─────────
+            if (wallpaperColorsSupported) {
+                SectionHeading("Appearance")
+                Row(
+                    Modifier.fillMaxWidth()
+                        .toggleable(value = wallpaperColors, role = Role.Switch, onValueChange = settings::setUseWallpaperColors)
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use my wallpaper colors", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Off: the CookinStash green and yellow. On: colors from your wallpaper (Android 12 and newer).",
+                            Modifier.padding(top = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = wallpaperColors, onCheckedChange = null)
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
             // ── Gemini ──────────────────────────────────────────────
-            Text("Gemini AI", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
+            SectionHeading("Gemini AI")
+            LabeledField(
+                label = "Gemini API key",
                 value = apiKey,
                 onValueChange = {
                     // Models loaded for the previous key may not apply to this one: reset the list.
                     if (it != apiKey) { models = SUGGESTED_MODELS; modelStatus = null }
                     apiKey = it
                 },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Gemini API key") },
+                helper = if (apiKey.isBlank()) "Add your Gemini API key to extract recipes."
+                else "Saved encrypted on this phone. Only sent to Google.",
+                placeholder = "AIza…",
                 isError = apiKey.isBlank(),
-                placeholder = { Text("AIza…") },
-                singleLine = true,
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 trailingIcon = {
                     TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
                 },
-                supportingText = {
-                    Text(
-                        if (apiKey.isBlank()) "Add your Gemini API key to extract recipes."
-                        else "Saved encrypted on this phone. Only sent to Google.",
-                    )
-                },
             )
-            TextButton(onClick = { uriHandler.openUri("https://aistudio.google.com/apikey") }) {
-                Text("Get a free key at aistudio.google.com/apikey")
-            }
+            LinkButton(
+                "Get a free key at aistudio.google.com",
+                R.drawable.ic_open_external,
+                onClick = { uriHandler.openUri("https://aistudio.google.com/apikey") },
+            )
 
+            // The model that will really be used (also shows a model the app switched to by itself).
+            val using = model.trim().removePrefix("models/").let {
+                if (it.isEmpty()) "Using: ${Settings.DEFAULT_MODEL} (default)." else "Using: $it."
+            }
             ExposedDropdownMenuBox(expanded = modelMenuOpen, onExpandedChange = { modelMenuOpen = it }) {
-                OutlinedTextField(
+                LabeledField(
+                    label = "Gemini model",
                     value = model,
                     onValueChange = { model = it },
-                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryEditable),
-                    label = { Text("Gemini model") },
-                    placeholder = { Text(Settings.DEFAULT_MODEL) },
-                    singleLine = true,
+                    placeholder = Settings.DEFAULT_MODEL,
+                    helper = "$using ${modelStatus ?: "Pick one, or type any model id."}",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuOpen) },
-                    supportingText = {
-                        Text(modelStatus ?: "Pick one, or type any model id. Empty = the default (${Settings.DEFAULT_MODEL}).")
+                    fieldModifier = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable),
+                    trailingIcon = {
+                        IconButton(onClick = { modelMenuOpen = !modelMenuOpen }) {
+                            CookIcon(
+                                if (modelMenuOpen) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down,
+                                if (modelMenuOpen) "Hide models" else "Show models",
+                            )
+                        }
                     },
                 )
                 ExposedDropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
@@ -140,9 +175,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                         DropdownMenuItem(
                             text = {
                                 Column {
-                                    Text(m.displayName)
+                                    Text(m.displayName, style = MaterialTheme.typography.bodyLarge)
                                     if (m.displayName != m.id) {
-                                        Text(m.id, style = MaterialTheme.typography.bodySmall)
+                                        Text(m.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             },
@@ -151,14 +186,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            // The model that will really be used (also shows a model the app switched to by itself).
-            Text(
-                model.trim().removePrefix("models/").let {
-                    if (it.isEmpty()) "Using: ${Settings.DEFAULT_MODEL} (default)" else "Using: $it"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            OutlinedButton(
+            SecondaryButton(
+                text = "Load all models for my key",
                 onClick = {
                     loadingModels = true
                     modelStatus = null
@@ -182,31 +211,31 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 },
                 enabled = apiKey.isNotBlank() && !loadingModels,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (loadingModels) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text("Load all models for my key")
-            }
-
-            Button(
+                content = if (loadingModels) {
+                    { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current) }
+                } else null,
+            )
+            MainButton(
+                "Save",
                 onClick = {
                     settings.geminiApiKey = apiKey
                     settings.geminiModel = model
                     onBack()
                 },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save") }
+            )
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
             // ── yt-dlp (reads the posts) ───────────────────────────
-            Text("Video reader", style = MaterialTheme.typography.titleMedium)
+            SectionHeading("Video reader")
             Text(
-                "yt-dlp version: ${ytDlpVersion ?: "…"}\nUpdates itself once a day on Wi-Fi. " +
+                "yt-dlp version ${ytDlpVersion ?: "…"}. Updates itself once a day on Wi-Fi. " +
                     "Update now if Instagram or TikTok links stop working.",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(
+            SecondaryButton(
+                text = "Update now",
                 onClick = {
                     updating = true
                     scope.launch {
@@ -222,11 +251,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 },
                 enabled = !updating,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (updating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text("Update now")
-            }
+                content = if (updating) {
+                    { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current) }
+                } else null,
+            )
         }
     }
 }

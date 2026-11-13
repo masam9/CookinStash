@@ -1,51 +1,48 @@
 package com.sabri.recipes.ui.edit
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sabri.recipes.R
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.IngredientEntity
 import com.sabri.recipes.data.db.RecipeEntity
 import com.sabri.recipes.domain.IngredientFormatter
 import com.sabri.recipes.domain.QuantityParser
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.CookTopBar
+import com.sabri.recipes.ui.components.LabeledField
+import com.sabri.recipes.ui.components.SecondaryButton
+import com.sabri.recipes.ui.components.SectionHeading
 import kotlinx.coroutines.launch
 
 data class IngredientDraft(
@@ -132,17 +129,17 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val repo = appContainer().repository
     val vm: EditViewModel = viewModel(key = "edit-$recipeId") { EditViewModel(repo, recipeId) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(if (recipeId == 0L) "New recipe" else "Edit recipe") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            CookTopBar(
+                title = if (recipeId == 0L) "New recipe" else "Edit recipe",
+                onBack = onBack,
                 actions = { TextButton(onClick = { vm.save(onSaved) }, enabled = vm.canSave) { Text("Save") } },
             )
         },
@@ -150,20 +147,18 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
         if (!vm.loaded) return@Scaffold
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                OutlinedTextField(vm.title, { vm.title = it }, Modifier.fillMaxWidth(), label = { Text("Title") })
-            }
-            item {
+            item(key = "title") { LabeledField("Title", vm.title, { vm.title = it }) }
+            item(key = "numbers") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumberField("Servings", vm.servings, { vm.servings = it }, Modifier.weight(1f))
                     NumberField("Prep min", vm.prep, { vm.prep = it }, Modifier.weight(1f))
                     NumberField("Cook min", vm.cook, { vm.cook = it }, Modifier.weight(1f))
                 }
             }
-            item { Text("Ingredients", style = MaterialTheme.typography.titleMedium) }
+            item(key = "ingredients-heading") { SectionHeading("Ingredients", Modifier.padding(top = 6.dp)) }
             itemsIndexed(vm.ingredients, key = { _, d -> d.key }) { i, d ->
                 IngredientEditor(
                     draft = d,
@@ -173,27 +168,20 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
                     onDown = { vm.move(i, i + 1) },
                 )
             }
-            item {
-                OutlinedButton(onClick = vm::addIngredient, Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Add, null); Text(" Add ingredient")
-                }
-            }
-            item { Text("Steps (one per line)", style = MaterialTheme.typography.titleMedium) }
-            item {
-                OutlinedTextField(vm.steps, { vm.steps = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp))
-            }
+            item(key = "add-ingredient") { SecondaryButton("Add ingredient", vm::addIngredient, icon = R.drawable.ic_add) }
+            item(key = "steps-heading") { SectionHeading("Steps, one per line", Modifier.padding(top = 6.dp)) }
+            item(key = "steps") { LabeledField("Steps", vm.steps, { vm.steps = it }, singleLine = false, minLines = 6) }
         }
     }
 }
 
 @Composable
 private fun NumberField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
-    OutlinedTextField(
+    LabeledField(
+        label = label,
         value = value,
         onValueChange = { onChange(it.filter(Char::isDigit).take(4)) },
         modifier = modifier,
-        label = { Text(label) },
-        singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
 }
@@ -206,22 +194,27 @@ private fun IngredientEditor(
     onUp: () -> Unit,
     onDown: () -> Unit,
 ) {
-    Card {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(draft.quantity, { onChange(draft.copy(quantity = it)) }, Modifier.width(76.dp), label = { Text("Qty") }, singleLine = true)
-                OutlinedTextField(draft.unit, { onChange(draft.copy(unit = it)) }, Modifier.width(76.dp), label = { Text("Unit") }, singleLine = true)
-                OutlinedTextField(draft.name, { onChange(draft.copy(name = it)) }, Modifier.weight(1f), label = { Text("Ingredient") }, singleLine = true)
+    val inner = MaterialTheme.colorScheme.background
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabeledField("Qty", draft.quantity, { onChange(draft.copy(quantity = it)) }, Modifier.width(76.dp), container = inner)
+                LabeledField("Unit", draft.unit, { onChange(draft.copy(unit = it)) }, Modifier.width(76.dp), container = inner)
+                LabeledField("Ingredient", draft.name, { onChange(draft.copy(name = it)) }, Modifier.weight(1f), container = inner)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(draft.note, { onChange(draft.copy(note = it)) }, Modifier.weight(1f), label = { Text("Note") }, singleLine = true)
-                OutlinedTextField(draft.section, { onChange(draft.copy(section = it)) }, Modifier.weight(1f), label = { Text("Section") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabeledField("Note", draft.note, { onChange(draft.copy(note = it)) }, Modifier.weight(1f), container = inner)
+                LabeledField("Section", draft.section, { onChange(draft.copy(section = it)) }, Modifier.weight(1f), container = inner)
             }
-            Row {
-                IconButton(onClick = onUp) { Icon(Icons.Default.KeyboardArrowUp, "Move up") }
-                IconButton(onClick = onDown) { Icon(Icons.Default.KeyboardArrowDown, "Move down") }
-                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRemove) { Icon(Icons.Default.Close, "Remove") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onUp) { CookIcon(R.drawable.ic_chevron_up, "Move up") }
+                IconButton(onClick = onDown) { CookIcon(R.drawable.ic_chevron_down, "Move down") }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onRemove) { CookIcon(R.drawable.ic_close, "Remove ingredient") }
             }
         }
     }
