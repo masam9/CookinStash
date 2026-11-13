@@ -1,5 +1,8 @@
 package com.sabri.recipes.domain
 
+import com.sabri.recipes.domain.ImportStage.Status.CURRENT
+import com.sabri.recipes.domain.ImportStage.Status.DONE
+import com.sabri.recipes.domain.ImportStage.Status.WAITING
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -17,10 +20,9 @@ class CookbookDomainTest {
     }
 
     @Test fun stageStatusWhileAnotherRuns() {
-        val s = ImportStage.Status
-        assertEquals(listOf(s.CURRENT, s.WAITING, s.WAITING), ImportStage.entries.map { it.statusWhile(ImportStage.READING) })
-        assertEquals(listOf(s.DONE, s.CURRENT, s.WAITING), ImportStage.entries.map { it.statusWhile(ImportStage.GEMINI) })
-        assertEquals(listOf(s.DONE, s.DONE, s.CURRENT), ImportStage.entries.map { it.statusWhile(ImportStage.SAVING) })
+        assertEquals(listOf(CURRENT, WAITING, WAITING), ImportStage.entries.map { it.statusWhile(ImportStage.READING) })
+        assertEquals(listOf(DONE, CURRENT, WAITING), ImportStage.entries.map { it.statusWhile(ImportStage.GEMINI) })
+        assertEquals(listOf(DONE, DONE, CURRENT), ImportStage.entries.map { it.statusWhile(ImportStage.SAVING) })
     }
 
     @Test fun stageReporterNeverGoesBack() = runBlocking<Unit> {
