@@ -65,6 +65,8 @@ class SecretStore(context: Context) {
     companion object {
         const val PREFS = "secrets"
         private const val KEYSTORE = "AndroidKeyStore"
+        // Keeps the old app name on purpose: this names the key in the Android Keystore. A new name
+        // would be a new key, and the saved Gemini API key could no longer be decrypted.
         private const val ALIAS = "recipe_saver_secrets"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
