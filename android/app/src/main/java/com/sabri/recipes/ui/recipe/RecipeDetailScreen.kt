@@ -210,10 +210,13 @@ private fun TopButtons(modifier: Modifier, onBack: () -> Unit, onShare: () -> Un
     }
 }
 
-/** A sheet row: the background color, so the picture behind it is hidden while scrolling. */
+/**
+ * A sheet row: the background color, so the picture behind it is hidden while scrolling. [modifier]
+ * (usually the spacing above the row) goes inside the background, so no gap lets the picture through.
+ */
 @Composable
 private fun SheetRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = SidePadding)) {
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).then(modifier).padding(horizontal = SidePadding)) {
         content()
     }
 }
