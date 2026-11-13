@@ -46,6 +46,10 @@ object UrlParser {
         }
     }
 
+    /** The link without "https://", "www." and tracking parameters, for showing: "tiktok.com/@cook/video/7301". */
+    fun shortLink(url: String): String =
+        cleanUrl(url.trim()).substringAfter("://").removePrefix("www.").removePrefix("m.").trimEnd('/')
+
     fun platformLabel(platform: String?): String = when (platform) {
         "youtube" -> "YouTube"
         "tiktok" -> "TikTok"

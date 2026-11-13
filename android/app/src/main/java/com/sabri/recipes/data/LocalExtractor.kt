@@ -8,6 +8,8 @@ import com.sabri.recipes.data.model.SourceContent
 import com.sabri.recipes.data.model.SourceDto
 import com.sabri.recipes.data.remote.ExtractedRecipe
 import com.sabri.recipes.data.remote.RecipeAi
+import com.sabri.recipes.domain.ImportStage
+import com.sabri.recipes.domain.StageReporter
 import com.sabri.recipes.domain.UrlParser
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
@@ -31,12 +33,21 @@ class LocalExtractor(
     private val cacheDir: File,
     private val log: (String) -> Unit = { Log.i(TAG, it) },
 ) {
-    suspend fun extract(sharedText: String): RecipeDto = coroutineScope {
+    /**
+     * [onStage] follows the import for the progress screen: [ImportStage.READING] until the post is
+     * read (TikTok/Instagram: and the video is downloaded, or not needed), [ImportStage.GEMINI]
+     * while Gemini works on it, [ImportStage.SAVING] once the recipe is final.
+     */
+    suspend fun extract(sharedText: String, onStage: suspend (ImportStage) -> Unit = {}): RecipeDto = coroutineScope {
+        val stages = StageReporter(onStage)
+        stages.reach(ImportStage.READING)
         val started = now()
         val url = UrlParser.findUrl(sharedText)?.let(UrlParser::cleanUrl)
             ?: throw ExtractException("fetch_failed", "No link found in the shared text.")
 
         val src = timed("yt-dlp info") { readInfo(url) }
+        // YouTube: Gemini watches the URL itself, so reading the post info is all of step 1.
+        if (src.platform == "youtube") stages.reach(ImportStage.GEMINI)
         val workDir = File(cacheDir, "extract-${UUID.randomUUID()}")
         var download: Deferred<Result<File>>? = null
         try {
@@ -44,6 +55,7 @@ class LocalExtractor(
             if (src.platform != "youtube") {
                 download = async {
                     runCatching { timed("download") { reader.downloadVideo(src.url, workDir) } }
+                        .also { if (it.isSuccess) stages.reach(ImportStage.GEMINI) }
                 }
             }
 
@@ -80,6 +92,7 @@ class LocalExtractor(
                     "Couldn't find a recipe in this post. You can paste the recipe text instead.",
                 )
             }
+            stages.reach(ImportStage.SAVING)
             log("total: ${now() - started} ms")
             recipe.toRecipeDto(SourceDto(src.platform, src.url, src.author, src.thumbnail))
         } finally {
