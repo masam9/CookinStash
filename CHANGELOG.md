@@ -3,6 +3,18 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [0.6.0] - 2026-11-16
+
+### Added
+- Settings: choose the app's color. Seven new colors next to the CookinStash green and your wallpaper colors: Rose water, Tomato, Tangerine, Blueberry, Lavender, Cocoa and Pepper (#27)
+- Settings: choose light or dark mode, or let the app follow your phone
+
+### Changed
+- The "Use my wallpaper colors" switch is now the "Wallpaper" color in the new picker. If you had it turned on, it stays on
+- The status bar and navigation bar now match the app's light or dark mode, also when it differs from your phone's
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.5.0...v0.6.0
+
 ## [0.5.0] - 2026-11-13
 
 ### Added
