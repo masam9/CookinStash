@@ -2,6 +2,12 @@ package com.sabri.recipes.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -308,6 +314,60 @@ fun RecipePicture(url: String?, title: String, modifier: Modifier = Modifier, sh
                 onError = { failed = true },
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+}
+
+/**
+ * A segmented control (Ingredients / Steps, System / Light / Dark): a track in surfaceVariant, the
+ * selected part raised in the surface color and bold. [role] is what TalkBack calls each part
+ * ([Role.Tab] for tabs, [Role.RadioButton] for a choice); [checkMark] adds a check to the selected
+ * part, so it isn't marked by color and weight alone.
+ */
+@Composable
+fun SegmentedControl(
+    selected: Int,
+    labels: List<String>,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    role: Role = Role.Tab,
+    checkMark: Boolean = false,
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEachIndexed { i, label ->
+            val isSelected = i == selected
+            val shape = RoundedCornerShape(10.dp)
+            val color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                Modifier.weight(1f)
+                    .heightIn(min = 44.dp)
+                    .then(if (isSelected) Modifier.shadow(1.dp, shape) else Modifier)
+                    .clip(shape)
+                    .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                    .selectable(selected = isSelected, role = role, onClick = { onSelect(i) })
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (checkMark && isSelected) {
+                    CookIcon(R.drawable.ic_check, null, tint = color, size = 18.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = color,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

@@ -1,6 +1,10 @@
 package com.sabri.recipes.data
 
 import android.content.Context
+import android.os.Build
+import com.sabri.recipes.domain.AppColor
+import com.sabri.recipes.domain.AppMode
+import com.sabri.recipes.domain.Appearance
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -48,14 +52,34 @@ class Settings(context: Context) {
         notice.value = text
     }
 
-    private val wallpaperColors = MutableStateFlow(prefs.getBoolean("use_wallpaper_colors", false))
+    private val wallpaperSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    /** Off (default): the CookinStash colors. On: the wallpaper colors, Android 12 and newer. */
-    val useWallpaperColors: StateFlow<Boolean> get() = wallpaperColors
+    // use_wallpaper_colors (0.5.0) is only read here, to carry a switch that was on over to the
+    // Wallpaper color. It is no longer written, and it's not deleted.
+    private val color = MutableStateFlow(
+        Appearance.resolveColor(
+            storedColor = prefs.getString("app_color", null),
+            oldWallpaperSwitch = prefs.getBoolean("use_wallpaper_colors", false),
+            wallpaperSupported = wallpaperSupported,
+        ),
+    )
 
-    fun setUseWallpaperColors(on: Boolean) {
-        prefs.edit().putBoolean("use_wallpaper_colors", on).apply()
-        wallpaperColors.value = on
+    /** The app's color. Default CookinStash; Wallpaper only on Android 12 and newer. */
+    val appColor: StateFlow<AppColor> get() = color
+
+    fun setAppColor(value: AppColor) {
+        prefs.edit().putString("app_color", value.id).apply()
+        color.value = Appearance.resolveColor(value.id, oldWallpaperSwitch = false, wallpaperSupported = wallpaperSupported)
+    }
+
+    private val mode = MutableStateFlow(Appearance.resolveMode(prefs.getString("app_mode", null)))
+
+    /** Light, dark or follow the phone (default). */
+    val appMode: StateFlow<AppMode> get() = mode
+
+    fun setAppMode(value: AppMode) {
+        prefs.edit().putString("app_mode", value.id).apply()
+        mode.value = value
     }
 
     private val compactHome = MutableStateFlow(prefs.getBoolean("home_compact", false))

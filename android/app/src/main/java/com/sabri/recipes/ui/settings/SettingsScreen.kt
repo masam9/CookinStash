@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -23,7 +22,6 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -54,7 +51,6 @@ import com.sabri.recipes.ui.components.LinkButton
 import com.sabri.recipes.ui.components.MainButton
 import com.sabri.recipes.ui.components.SecondaryButton
 import com.sabri.recipes.ui.components.SectionHeading
-import com.sabri.recipes.ui.theme.wallpaperColorsSupported
 import kotlinx.coroutines.launch
 
 /** Shown in the model picker before "Load my models" is tapped. Any model id can also be typed. */
@@ -73,7 +69,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
 
-    val wallpaperColors by settings.useWallpaperColors.collectAsState()
+    val appColor by settings.appColor.collectAsState()
+    val appMode by settings.appMode.collectAsState()
     var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
     var showKey by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(settings.geminiModel) }
@@ -98,29 +95,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // ── Appearance (dynamic colors exist from Android 12 on) ─────────
-            if (wallpaperColorsSupported) {
-                SectionHeading("Appearance")
-                Row(
-                    Modifier.fillMaxWidth()
-                        .toggleable(value = wallpaperColors, role = Role.Switch, onValueChange = settings::setUseWallpaperColors)
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Use my wallpaper colors", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Off: the CookinStash green and yellow. On: colors from your wallpaper (Android 12 and newer).",
-                            Modifier.padding(top = 2.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = wallpaperColors, onCheckedChange = null)
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            }
+            AppearanceSection(
+                color = appColor,
+                mode = appMode,
+                onColor = settings::setAppColor,
+                onMode = settings::setAppMode,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
             // ── Gemini ──────────────────────────────────────────────
             SectionHeading("Gemini AI")

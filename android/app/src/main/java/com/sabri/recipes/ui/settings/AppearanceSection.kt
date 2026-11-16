@@ -1,0 +1,152 @@
+package com.sabri.recipes.ui.settings
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.sabri.recipes.R
+import com.sabri.recipes.domain.AppColor
+import com.sabri.recipes.domain.AppMode
+import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.SectionHeading
+import com.sabri.recipes.ui.components.SegmentedControl
+import com.sabri.recipes.ui.theme.LocalAppDarkTheme
+import com.sabri.recipes.ui.theme.appColorScheme
+import com.sabri.recipes.ui.theme.wallpaperColorsSupported
+
+private const val PerRow = 5
+
+/**
+ * Settings → Appearance: the mode (System / Light / Dark) and the color. Both are saved and
+ * applied the moment they are tapped; the Save button further down is only for the Gemini fields.
+ */
+@Composable
+fun AppearanceSection(color: AppColor, mode: AppMode, onColor: (AppColor) -> Unit, onMode: (AppMode) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionHeading("Appearance")
+
+        GroupLabel("Mode")
+        val modes = AppMode.entries
+        SegmentedControl(
+            selected = modes.indexOf(mode),
+            labels = modes.map { it.label },
+            onSelect = { onMode(modes[it]) },
+            role = Role.RadioButton,
+            checkMark = true,
+        )
+
+        GroupLabel("Color")
+        // Wallpaper colors only exist from Android 12 on; below that the option isn't shown.
+        val colors = AppColor.entries.filter { it != AppColor.WALLPAPER || wallpaperColorsSupported }
+        ColorGrid(colors, selected = color, onSelect = onColor)
+        Text(color.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun GroupLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * Circles in a grid, five per row, like "Wallpaper & style" on Pixel phones. One group where exactly
+ * one option is selected, so TalkBack reads e.g. "Rose water, selected, 3 of 9".
+ */
+@Composable
+private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor) -> Unit) {
+    val dark = LocalAppDarkTheme.current
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        colors.chunked(PerRow).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { option ->
+                    ColorOption(
+                        option = option,
+                        scheme = appColorScheme(option, dark),
+                        selected = option == selected,
+                        onClick = { onSelect(option) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // Keep the circles of a short last row the same width as above.
+                repeat(PerRow - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** A circle with the option's colors and its name below. Selected: ring, check mark and bold name. */
+@Composable
+private fun ColorOption(option: AppColor, scheme: ColorScheme, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.small)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(60.dp)
+                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Swatch(scheme)
+            if (selected) {
+                Box(
+                    Modifier.size(24.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { CookIcon(R.drawable.ic_check, null, tint = MaterialTheme.colorScheme.onSurface, size = 16.dp) }
+            }
+        }
+        Spacer(Modifier.size(6.dp))
+        // The name may wrap onto two lines ("Rose water" on narrow phones); never shortened with dots.
+        // A single long word ("CookinStash" with a large font) is hyphenated instead of cut anywhere.
+        Text(
+            option.label,
+            style = MaterialTheme.typography.labelSmall.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * 52 dp circle: the top half `primary`, the bottom left quarter `tertiaryContainer`, the bottom right
+ * quarter `primaryContainer` (or `surfaceVariant` where those two are the same color).
+ */
+@Composable
+private fun Swatch(scheme: ColorScheme) {
+    val bottomRight = if (scheme.primaryContainer == scheme.tertiaryContainer) scheme.surfaceVariant else scheme.primaryContainer
+    Canvas(Modifier.size(52.dp).clearAndSetSemantics {}) {
+        // Angles start at 3 o'clock and run clockwise.
+        drawArc(scheme.primary, startAngle = 180f, sweepAngle = 180f, useCenter = true)
+        drawArc(scheme.tertiaryContainer, startAngle = 90f, sweepAngle = 90f, useCenter = true)
+        drawArc(bottomRight, startAngle = 0f, sweepAngle = 90f, useCenter = true)
+    }
+}
