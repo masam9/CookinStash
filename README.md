@@ -107,9 +107,6 @@ why there's no ffmpeg, and why the server was removed rather than kept as an opt
 
 ## Roadmap
 
-- Shopping list that merges ingredients from several recipes (2 onions + 1 onion = 3 onions)
-- "What can I cook?" from the ingredients you have
-- Metric ⇄ US unit conversion
 - Optional own server (restore from `v0.2.0`)
 - Backup / sync between devices
 
