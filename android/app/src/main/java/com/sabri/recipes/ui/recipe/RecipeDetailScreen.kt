@@ -83,6 +83,7 @@ import com.sabri.recipes.ui.components.LinkButton
 import com.sabri.recipes.ui.components.NoticeCard
 import com.sabri.recipes.ui.components.RecipePicture
 import com.sabri.recipes.ui.components.RoundIconButton
+import com.sabri.recipes.ui.components.SegmentedControl
 import com.sabri.recipes.ui.theme.stepText
 import kotlinx.coroutines.launch
 
@@ -265,7 +266,7 @@ private fun LazyListScope.recipeContent(
     }
     item(key = "tabs") {
         SheetRow(Modifier.padding(top = 14.dp)) {
-            SegmentedTabs(
+            SegmentedControl(
                 selected = tab,
                 labels = listOf("Ingredients (${details.ingredients.size})", "Steps (${r.steps.size})"),
                 onSelect = onTab,
@@ -350,45 +351,6 @@ private fun MetaLine(item: RecipeWithDetails, onPickCategories: () -> Unit) {
             fontWeight = if (categories.isEmpty()) FontWeight.Bold else null,
             color = if (categories.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-/**
- * Ingredients / Steps as a segmented control: a track in surfaceVariant, the selected part raised in
- * the surface color and bold. Each part is a tab for TalkBack.
- */
-@Composable
-private fun SegmentedTabs(selected: Int, labels: List<String>, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(4.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        labels.forEachIndexed { i, label ->
-            val isSelected = i == selected
-            val shape = RoundedCornerShape(10.dp)
-            Box(
-                Modifier.weight(1f)
-                    .heightIn(min = 44.dp)
-                    .then(if (isSelected) Modifier.shadow(1.dp, shape) else Modifier)
-                    .clip(shape)
-                    .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(i) }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
     }
 }
 
