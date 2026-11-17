@@ -3,6 +3,8 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [Unreleased]
+
 ## [0.7.0] - 2026-11-17
 
 ### Added
