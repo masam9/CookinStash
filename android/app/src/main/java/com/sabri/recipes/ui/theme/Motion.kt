@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.PI
 import kotlin.math.min
@@ -29,17 +30,23 @@ import kotlin.math.sin
  * screens use only these values, never their own durations or curves.
  */
 object Motion {
-    /** Small state changes: colors, fades, a check mark. */
+    /** Quick fades: the old content leaving in a fade-through or a screen change. */
+    const val Fade = 100
+
+    /** Small state changes inside a screen: colors, a check mark, a dialog closing. */
     const val Short = 150
 
-    /** Taps that change content: tabs, chips, cards appearing. */
+    /** Dialogs and menus appearing (fade plus scale from 95 %). */
+    const val Dialog = 200
+
+    /** Taps that change content inside a screen: tabs, chips, counters. */
     const val Medium = 250
 
-    /** Layout changes: grid toggle, list items moving. */
-    const val Long = 400
+    /** Moving between screens (shared axis), and changes of the whole screen or a whole list. */
+    const val Screen = 300
 
-    /** Moving between screens, the shared picture. */
-    const val Screen = 450
+    /** Opening a recipe from its picture, the one big moment. */
+    const val RecipeOpen = 400
 
     /** Things arriving (decelerate). */
     val Enter = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -57,7 +64,7 @@ object Motion {
     fun <T> pop(): SpringSpec<T> = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)
 
     /** Items arriving one after another: this much later per item… */
-    const val StaggerMillis = 40
+    const val StaggerMillis = 25
 
     /** …for at most this many items; the rest arrive together with the last of them. */
     const val StaggerItems = 5
@@ -65,14 +72,14 @@ object Motion {
     /** Steps arriving one by one after switching to the Steps tab. Off: they arrive together. */
     const val StaggerSteps = true
 
-    /** Recipe cards rising in one by one after choosing a category. Off: they rise together. */
-    const val StaggerCards = true
+    /** How far a screen slides in the shared axis transition, in dp. */
+    const val ScreenSlideDp = 30
 
-    /**
-     * Changing the app color: true = the new colors spread out from the tapped circle, false = a
-     * quick crossfade. Switch to false if the spread isn't smooth on a phone.
-     */
-    const val ColorSpread = true
+    /** How far the list must scroll one way before the "Add recipe" button shrinks or grows, in dp. */
+    const val FabScrollDp = 48
+
+    /** Pressed buttons shrink to this size, then spring back. */
+    const val PressScale = 0.96f
 
     fun <T> tween(durationMillis: Int, easing: Easing = Standard, delayMillis: Int = 0): TweenSpec<T> =
         androidx.compose.animation.core.tween(durationMillis, delayMillis, easing)
@@ -110,6 +117,67 @@ object Motion {
     }
 
     enum class Roll { UP, DOWN, NONE }
+}
+
+/**
+ * Decides when the "Add recipe" button shrinks or grows while scrolling: only after the list has
+ * moved [thresholdPx] one way. A small move back and forth changes nothing. [onScroll] gets the
+ * scroll delta (negative = the content moves up, i.e. scrolling down the list) and returns the new
+ * state, or null when it stays the same.
+ */
+class ScrollLatch(private val thresholdPx: Float, expanded: Boolean = true) {
+    var expanded = expanded
+        private set
+    private var travelled = 0f
+
+    fun onScroll(delta: Float): Boolean? {
+        if (delta == 0f) return null
+        // A change of direction starts counting again.
+        if (travelled != 0f && (delta > 0f) != (travelled > 0f)) travelled = 0f
+        travelled += delta
+        val next = when {
+            travelled <= -thresholdPx -> false
+            travelled >= thresholdPx -> true
+            else -> return null
+        }
+        travelled = 0f
+        if (next == expanded) return null
+        expanded = next
+        return next
+    }
+
+    /** Back at the top of the list: always expanded. */
+    fun atTop(): Boolean? {
+        travelled = 0f
+        if (expanded) return null
+        expanded = true
+        return true
+    }
+}
+
+/**
+ * Where things are while a recipe opens from its picture, for [progress] 0 (the card on Home) to 1
+ * (the recipe screen). Pure, so it can be tested.
+ */
+object RecipeOpening {
+    /** The picture's bounds: from the card's picture to the full-width header. */
+    fun picture(from: Rect, to: Rect, progress: Float): Rect = Rect(
+        lerpF(from.left, to.left, progress),
+        lerpF(from.top, to.top, progress),
+        lerpF(from.right, to.right, progress),
+        lerpF(from.bottom, to.bottom, progress),
+    )
+
+    /**
+     * How far the sheet is pushed down: always so that its top stays on the picture's bottom edge
+     * (minus the usual overlap), so there's never a gap or a covered title.
+     */
+    fun sheetOffset(from: Rect, to: Rect, progress: Float): Float = lerpF(from.bottom - to.bottom, 0f, progress)
+
+    /** The picture's corner radius: the card's at 0, square at 1. */
+    fun corner(fromRadius: Float, progress: Float): Float = lerpF(fromRadius, 0f, progress)
+
+    private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 }
 
 /** True when the phone's "Remove animations" is on: everything instant, loops still, no extras. */

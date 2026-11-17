@@ -16,9 +16,10 @@ and Gemini extracts the recipe with the user's own API key. There is no server.
 ## Design rules for every change
 
 - **Motion:** every new screen, dialog, list or control follows `docs/design/MOTION.md`, without me
-  asking. Creative animations everywhere; the only smooth ones are checking off an ingredient and
-  errors. Use the tokens in `ui/theme/Motion.kt`, go through the checklist at the end of that file,
-  and say in the PR which patterns you used.
+  asking. Simple motion for moving between screens and whole-screen changes, creative motion for the
+  controls I touch inside a screen, smooth for checking off ingredients and errors. Use the tokens
+  in `ui/theme/Motion.kt`, go through the checklist at the end of that file, and say in the PR which
+  patterns you used.
 - **Colors:** only `MaterialTheme.colorScheme` roles, never hex values in screens. Everything must
   work in all nine colors and in light and dark. Text at least 4.5:1.
 - **Type and shapes:** only the styles in `ui/theme/Theme.kt`.
