@@ -107,12 +107,13 @@ fun appColorScheme(color: AppColor, dark: Boolean): ColorScheme {
 
 /**
  * The app theme: the chosen [color] in the chosen [mode]. [AppMode.SYSTEM] follows the phone;
- * Light and Dark override it. Both apply at once, without restarting the app.
+ * Light and Dark override it. Both apply at once, without restarting the app. Also provides
+ * [LocalReduceMotion] from the phone's animation setting.
  */
 @Composable
 fun RecipeTheme(color: AppColor = AppColor.DEFAULT, mode: AppMode = AppMode.DEFAULT, content: @Composable () -> Unit) {
     val dark = mode.isDark(isSystemInDarkTheme())
-    CompositionLocalProvider(LocalAppDarkTheme provides dark) {
+    CompositionLocalProvider(LocalAppDarkTheme provides dark, LocalReduceMotion provides rememberReduceMotion()) {
         MaterialTheme(
             colorScheme = appColorScheme(color, dark),
             typography = AppTypography,
