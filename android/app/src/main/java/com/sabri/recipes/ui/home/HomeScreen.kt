@@ -1,11 +1,15 @@
 package com.sabri.recipes.ui.home
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeOut
@@ -52,11 +56,17 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -66,6 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -73,13 +84,17 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,6 +106,7 @@ import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.LocalScreenScope
 import com.sabri.recipes.ui.PictureOrigin
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.ContentSwitch
 import com.sabri.recipes.ui.components.CookFab
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
@@ -107,10 +123,13 @@ import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.riseIn
 import com.sabri.recipes.ui.components.squish
 import com.sabri.recipes.ui.theme.LocalReduceMotion
+import com.sabri.recipes.ui.theme.LocalThemeKey
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.ScrollLatch
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -163,10 +182,16 @@ fun HomeScreen(
 
     val grid = rememberLazyGridState()
     val crossfade = rememberListCrossfade()
-    // While the list crossfades (filter) or fades through (grid toggle), cards don't move on their own.
-    var swapping by remember { mutableStateOf(false) }
-    // The cards of a new layout fade in and settle from 96 % after the old one has faded out.
-    val cardsIn = remember { Animatable(1f) }
+    // Tapping a chip: the old cards slide out as a picture (the real ones are hidden meanwhile), and
+    // the new cards come in as new items (a new key generation), staggered, from the chip's side.
+    var hideCards by remember { mutableStateOf(false) }
+    var generation by rememberSaveable { mutableIntStateOf(0) }
+    var enterDirection by remember { mutableIntStateOf(1) }
+    val filterArrivals = remember { Arrivals() }
+    // Switching between big cards and the grid: cards that only now come on screen rise in.
+    val viewArrivals = remember { Arrivals() }
+    var switchJob by remember { mutableStateOf<Job?>(null) }
+    val shift = with(density) { ContentSwitch.ShiftDp.dp.roundToPx() }
 
     // The "Add recipe" button shrinks after scrolling down 48 dp and grows after scrolling up 48 dp
     // or at the top. Small moves back and forth change nothing.
@@ -205,57 +230,50 @@ fun HomeScreen(
     fun chipsBottom(): Float =
         grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chips" }?.let { (it.offset.y + it.size.height).toFloat() } ?: 0f
 
+    fun chipIndex(category: Long?): Int = if (category == null) 0 else categories.indexOfFirst { it.id == category } + 1
+
     fun filter(category: Long?) {
+        if (category == selected) return
         if (!Motion.extras(reduce)) {
             vm.selectedCategory.value = category
             return
         }
-        scope.launch {
-            swapping = true
+        val direction = Motion.slideDirection(chipIndex(selected), chipIndex(category))
+        val wasRunning = crossfade.showing
+        switchJob?.cancel()
+        switchJob = scope.launch {
             try {
-                if (crossfade.capture(chipsBottom())) {
+                // Tapping again while it runs: the old switch ends at once, this one starts from what's shown.
+                crossfade.clear()
+                hideCards = false
+                if (wasRunning) repeat(2) { withFrameNanos { } }
+                if (!crossfade.capture(chipsBottom())) {
                     vm.selectedCategory.value = category
-                    // Wait for the new result (a database query), then crossfade to it.
-                    withTimeoutOrNull(Motion.Screen.toLong()) { vm.recipes.drop(1).first() }
-                    withFrameNanos { }
-                    crossfade.fadeOut(Motion.Dialog)
-                } else {
-                    vm.selectedCategory.value = category
+                    return@launch
                 }
+                hideCards = true
+                enterDirection = direction
+                vm.selectedCategory.value = category
+                val leaving = launch { crossfade.slideOut(direction, shift) }
+                // Wait for the new result (a database query), then let the new cards come in.
+                withTimeoutOrNull(Motion.Screen.toLong()) { vm.recipes.drop(1).first() }
+                filterArrivals.start()
+                generation++
+                hideCards = false
+                leaving.join()
             } finally {
-                swapping = false
+                hideCards = false
             }
         }
     }
 
     fun toggleView() {
-        if (!Motion.extras(reduce)) {
-            app.settings.setHomeCompact(!compact)
-            return
-        }
-        scope.launch {
-            swapping = true
-            try {
-                if (crossfade.capture()) {
-                    // Fade-through: the old layout fades out, then the new one fades in.
-                    cardsIn.snapTo(0f)
-                    app.settings.setHomeCompact(!compact)
-                    withFrameNanos { }
-                    launch { crossfade.fadeOut(Motion.Fade) }
-                    delay(Motion.Fade.toLong())
-                    cardsIn.animateTo(1f, Motion.tween(Motion.Dialog, Motion.Enter))
-                } else {
-                    app.settings.setHomeCompact(!compact)
-                }
-            } finally {
-                cardsIn.snapTo(1f)
-                swapping = false
-            }
-        }
+        viewArrivals.start()
+        app.settings.setHomeCompact(!compact)
     }
 
-    // After a delete the rest slides up; otherwise cards don't move by themselves.
-    val cardPlacement: FiniteAnimationSpec<IntOffset>? = if (swapping) null else Motion.tween(Motion.Screen, Motion.Standard)
+    // Cards move to their new place: after switching the view (with their resize) and after a delete.
+    val cardPlacement: FiniteAnimationSpec<IntOffset> = Motion.tween(Motion.Resize, Motion.Standard)
     // The card whose picture is opening into the recipe screen: hidden here while Home fades out.
     var opened by remember { mutableStateOf<Long?>(null) }
     val leavingHome = LocalScreenScope.current?.transition?.targetState == EnterExitState.PostExit
@@ -331,22 +349,40 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    else -> items(list, key = { it.recipe.id }) { item ->
+                    else -> items(list, key = { "$generation:${it.recipe.id}" }) { item ->
                         val id = item.recipe.id
-                        RecipeCard(
-                            item = item,
-                            compact = compact,
-                            leaving = id in Leaving.recipes,
-                            hidePicture = leavingHome && opened == id,
-                            appear = { cardsIn.value },
-                            onClick = { picture ->
-                                opened = id.takeIf { picture != null }
-                                onOpen(id, picture)
-                            },
+                        val fromFilter = remember { filterArrivals.claim() }
+                        val fromView = remember { viewArrivals.claim() }
+                        val resize = rememberCardResize(compact)
+                        val resizing by remember { derivedStateOf { resize.active } }
+                        val shown = remember { MutableTransitionState(fromFilter == null) }.apply { targetState = true }
+                        AnimatedVisibility(
+                            visibleState = shown,
                             modifier = Modifier
                                 .animateItem(fadeInSpec = null, placementSpec = cardPlacement, fadeOutSpec = null)
-                                .padding(bottom = if (compact) 8.dp else 12.dp),
-                        )
+                                // A card that's resizing is drawn above the ones that only arrive.
+                                .zIndex(if (resizing) 1f else 0f),
+                            enter = if (fromFilter != null) {
+                                ContentSwitch.enter(enterDirection, shift, Motion.staggerDelay(fromFilter, reduce))
+                            } else EnterTransition.None,
+                            exit = ExitTransition.None,
+                            label = "card",
+                        ) {
+                            RecipeCard(
+                                item = item,
+                                compact = compact,
+                                resize = resize,
+                                leaving = id in Leaving.recipes,
+                                hidePicture = leavingHome && opened == id,
+                                hidden = { hideCards },
+                                riseDelay = fromView?.let { Motion.Short + Motion.staggerDelay(it, reduce) },
+                                onClick = { picture ->
+                                    opened = id.takeIf { picture != null }
+                                    onOpen(id, picture)
+                                },
+                                modifier = Modifier.padding(bottom = if (compact) 8.dp else 12.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -389,6 +425,11 @@ private fun Header(compact: Boolean, onToggleView: () -> Unit, onCategories: () 
 
 @Composable
 private fun SearchField(query: String, onChange: (String) -> Unit) {
+    key(LocalThemeKey.current) { SearchFieldContent(query, onChange) }
+}
+
+@Composable
+private fun SearchFieldContent(query: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
@@ -434,16 +475,10 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
         Motion.tween(if (selected) Motion.Medium else Motion.Short, Motion.Standard),
         label = "fill",
     )
-    val border by animateColorAsState(
-        if (selected) honey else MaterialTheme.colorScheme.outline,
-        Motion.tween(Motion.Short),
-        label = "border",
-    )
-    val content by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
-        Motion.tween(Motion.Short),
-        label = "content",
-    )
+    // Colors follow the selection through one value, and the theme as it is.
+    val on by animateFloatAsState(if (selected) 1f else 0f, Motion.tween(Motion.Short), label = "chip")
+    val border = lerp(MaterialTheme.colorScheme.outline, honey, on)
+    val content = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onTertiaryContainer, on)
     val shape = MaterialTheme.shapes.extraSmall
     Row(
         Modifier
@@ -481,20 +516,72 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 /**
+ * After a chip is tapped or the view is switched, the cards composed right then arrive one after
+ * another; cards scrolled into view later just show.
+ */
+private class Arrivals {
+    private var startedAt = Long.MIN_VALUE
+    private var next = 0
+
+    fun start() {
+        startedAt = SystemClock.uptimeMillis()
+        next = 0
+    }
+
+    /** The stagger index of a card composed now, or null if it isn't part of an arrival. */
+    fun claim(): Int? =
+        if (startedAt != Long.MIN_VALUE && SystemClock.uptimeMillis() - startedAt <= Motion.Screen) next++ else null
+}
+
+/**
+ * A card's size change between big cards and the grid. The grid lays the card out at its new size
+ * at once (and animateItem moves it); this keeps the old picture size and goes to the new one over
+ * [Motion.Resize], so the card visibly shrinks or grows while it moves.
+ */
+@Stable
+private class CardResize {
+    val pictureSize = IntArray(2)
+    var from: IntSize? = null
+    val progress = mutableFloatStateOf(1f)
+    val active: Boolean get() = from != null && progress.floatValue < 1f
+}
+
+@Composable
+private fun rememberCardResize(compact: Boolean): CardResize {
+    val reduce = LocalReduceMotion.current
+    val resize = remember { CardResize() }
+    remember(compact) {
+        val size = resize.pictureSize
+        resize.from = if (size[0] > 0 && Motion.extras(reduce)) IntSize(size[0], size[1]) else null
+        if (resize.from != null) resize.progress.floatValue = 0f
+    }
+    LaunchedEffect(compact) {
+        if (resize.from != null) {
+            animate(resize.progress.floatValue, 1f, animationSpec = Motion.tween(Motion.Resize, Motion.Standard)) { v, _ ->
+                resize.progress.floatValue = v
+            }
+        }
+    }
+    return resize
+}
+
+/**
  * The whole card is one tap target with a rounded ripple. The text sits a few dp inside the card, so
  * the rounded bottom corners never cut into it (they did when the text went right to the edge).
  *
- * Tapping it passes where its loaded picture is, so the recipe screen can grow it from there. A
- * deleted recipe's card shrinks to 90 % and fades out. [appear] (0 → 1) fades the cards of a new
- * layout in after a grid toggle.
+ * Tapping it passes where its loaded picture is, so the recipe screen can grow it from there. While
+ * the view switches, its picture is drawn at the size in between ([resize]) and the text fades out and
+ * back in, so two sizes of text never show at once. A deleted recipe's card shrinks to 90 % and fades.
  */
 @Composable
 private fun RecipeCard(
     item: RecipeWithDetails,
     compact: Boolean,
+    resize: CardResize,
     leaving: Boolean,
     hidePicture: Boolean,
-    appear: () -> Float,
+    hidden: () -> Boolean,
+    riseDelay: Int?,
     onClick: (picture: PictureOrigin?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -505,6 +592,7 @@ private fun RecipeCard(
     val pictureSpot = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val pictureShape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
     val corner = with(density) { (if (compact) 16.dp else 20.dp).toPx() }
+    val cardShape = MaterialTheme.shapes.medium
 
     val gone = remember { Animatable(0f) }
     LaunchedEffect(leaving) {
@@ -520,14 +608,16 @@ private fun RecipeCard(
 
     Column(
         modifier.fillMaxWidth()
+            .then(if (riseDelay != null) Modifier.riseIn(riseDelay, durationMillis = Motion.Short) else Modifier)
             .graphicsLayer {
-                val a = appear()
-                val scale = (1f - 0.1f * gone.value) * (0.96f + 0.04f * a)
+                val scale = 1f - 0.1f * gone.value
                 scaleX = scale
                 scaleY = scale
-                alpha = (1f - gone.value) * a
+                alpha = if (hidden()) 0f else 1f - gone.value
+                // Clip like Modifier.clip, except while resizing: then the picture may be bigger than the card.
+                shape = cardShape
+                clip = !resize.active
             }
-            .clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button) {
                 val spot = pictureSpot[0]?.takeIf { it.isAttached }
                 val url = r.thumbnailUrl
@@ -539,12 +629,33 @@ private fun RecipeCard(
             title = r.title,
             modifier = Modifier.fillMaxWidth()
                 .height(if (compact) 118.dp else 188.dp)
+                .onSizeChanged {
+                    resize.pictureSize[0] = it.width
+                    resize.pictureSize[1] = it.height
+                }
                 .onPlaced { pictureSpot[0] = it }
+                // Lay the picture out at the size in between (same crop rules, so it never stretches),
+                // while the card keeps its new size in the grid.
+                .layout { measurable, constraints ->
+                    val from = resize.from
+                    val t = resize.progress.floatValue
+                    val w = constraints.maxWidth
+                    val h = constraints.maxHeight
+                    val (pw, ph) = if (from != null && t < 1f) {
+                        lerpInt(from.width, w, t) to lerpInt(from.height, h, t)
+                    } else w to h
+                    val placeable = measurable.measure(Constraints.fixed(pw.coerceAtLeast(1), ph.coerceAtLeast(1)))
+                    layout(w, h) { placeable.place(0, 0) }
+                }
                 .graphicsLayer { alpha = if (hidePicture) 0f else 1f },
             shape = pictureShape,
             onLoaded = { pictureLoaded = true },
         )
-        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = if (compact) 8.dp else 10.dp, bottom = 10.dp)) {
+        Column(
+            Modifier
+                .graphicsLayer { alpha = if (resize.from != null) Motion.resizeTextAlpha(resize.progress.floatValue) else 1f }
+                .padding(start = 6.dp, end = 6.dp, top = if (compact) 8.dp else 10.dp, bottom = 10.dp),
+        ) {
             Text(
                 r.title,
                 style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
@@ -560,6 +671,8 @@ private fun RecipeCard(
         }
     }
 }
+
+private fun lerpInt(from: Int, to: Int, t: Float): Int = (from + (to - from) * t).roundToInt()
 
 /** Empty library: the icon circle pops in, the text and the button rise in after it. */
 @Composable

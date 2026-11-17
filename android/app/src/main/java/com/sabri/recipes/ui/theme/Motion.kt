@@ -19,9 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.PI
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -117,6 +120,53 @@ object Motion {
     }
 
     enum class Roll { UP, DOWN, NONE }
+
+    /**
+     * Which way a list slides when switching between two chips (or tabs): 1 = the new content comes
+     * in from the right (tapped to the right of the selected one), -1 = from the left.
+     */
+    fun slideDirection(fromIndex: Int, toIndex: Int): Int = if (toIndex < fromIndex) -1 else 1
+
+    /**
+     * The card text while cards resize between big cards and the grid ([progress] 0 → 1): it fades
+     * out in the first 80 ms and back in during the last 120 ms of the 400 ms, so two sizes of the same
+     * text are never shown at once.
+     */
+    fun resizeTextAlpha(progress: Float): Float = when {
+        progress >= 1f -> 1f
+        progress < 0.2f -> 1f - progress / 0.2f
+        progress > 0.7f -> (progress - 0.7f) / 0.3f
+        else -> 0f
+    }
+
+    /** How long cards take to resize and move between big cards and the grid. */
+    const val Resize = 400
+
+    /** How long the circle with the new colors takes to cover the screen. */
+    const val Reveal = 400
+
+    /** The circle's radius at [progress]: from 0 until it has passed the farthest corner, soft edge included. */
+    fun revealRadius(progress: Float, center: Offset, width: Float, height: Float, softEdge: Float): Float =
+        (farthestCorner(center, width, height) + softEdge) * progress.coerceIn(0f, 1f)
+
+    /** True once a circle of [radius] around [center] covers the whole status bar (the top edge). */
+    fun revealCoversTop(center: Offset, radius: Float, width: Float): Boolean =
+        radius >= max(hypot(center.x, center.y), hypot(width - center.x, center.y))
+
+    private fun farthestCorner(c: Offset, w: Float, h: Float): Float =
+        max(max(hypot(c.x, c.y), hypot(w - c.x, c.y)), max(hypot(c.x, h - c.y), hypot(w - c.x, h - c.y)))
+}
+
+/**
+ * Lets only one run of something happen at a time: starting a new run makes every older one stale,
+ * so it can stop at once (used for the color circle: a second tap finishes the first circle).
+ */
+class SingleRun {
+    private var current = 0
+
+    fun start(): Int = ++current
+
+    fun isCurrent(run: Int): Boolean = run == current
 }
 
 /**
