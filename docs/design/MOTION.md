@@ -6,16 +6,21 @@ code in `ui/theme/Motion.kt`; this file explains when to use them.
 ## The style
 
 Motion shows where something came from, that a tap worked, or that the app is busy. It is never
-decoration for its own sake. There are three kinds, and each moment uses exactly one:
+decoration for its own sake.
 
-- **Simple** for moving between screens and for anything that changes the whole screen or a whole
-  list: short, quiet, quick. Shared axis slide plus fade, crossfades, fades.
-- **Creative** only for the small things I touch inside a screen: chips, circles, tabs, counters,
-  the egg. Plus one big moment: opening a recipe from its picture.
-- **Smooth** (the calm style) for checking off an ingredient and for errors.
+**Simple motion for moving between screens. Creative motion for what happens inside a screen:
+controls, lists changing, layout changes and the color/mode circle. Smooth for checking off
+ingredients and errors.**
 
-Big transitions get small effects. Effects never fight with each other: two screens' content is
-never visible at the same time, and nothing grows out of a button like an app launching.
+- **Simple:** short, quiet, quick. Shared axis slide plus fade, fades. Plus dialogs and small
+  housekeeping (deleting, reordering, a notice, a picture loading).
+- **Creative:** something grows, slides, pops or rolls: chips, circles, tabs, counters, the egg,
+  lists switching, cards resizing, the color circle. Plus one big moment: opening a recipe from its
+  picture.
+- **Smooth** (the calm style): checking off an ingredient and errors.
+
+Effects never fight with each other: old and new content are never blended over each other, and
+nothing grows out of a button like an app launching.
 
 - **Keep it short.** Screen changes 300 ms, everything inside a screen 150 to 250 ms, the recipe
   opening at most 400 ms. Nothing longer, except waiting for work that really takes time.
@@ -36,6 +41,8 @@ never visible at the same time, and nothing grows out of a button like an app la
 | `Motion.Medium` | 250 ms | Taps that change content inside a screen: tabs, chips, counters, the color crossfade |
 | `Motion.Screen` | 300 ms | Moving between screens (shared axis), whole-list changes |
 | `Motion.RecipeOpen` | 400 ms | Opening a recipe from its picture |
+| `Motion.Resize` | 400 ms | Cards resizing and moving between big cards and the grid |
+| `Motion.Reveal` | 400 ms | The circle with the new colors covering the screen |
 | `Motion.Enter` | cubic-bezier(0.2, 0, 0, 1) | Things arriving (decelerate) |
 | `Motion.Exit` | cubic-bezier(0.3, 0, 1, 1) | Things leaving (accelerate) |
 | `Motion.Standard` | cubic-bezier(0.2, 0, 0, 1) | Something moving from A to B on screen |
@@ -54,9 +61,9 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Opening a recipe from Home | Creative | The picture grows from the card into the recipe's header (same centered crop, only bounds and corners change). Home fades out in the first 100 ms, the sheet moves up with the picture's bottom edge, always above it with its rounded top, and the top buttons fade in at the end. 400 ms, one movement. Back is the exact reverse. No picture, or not loaded yet: the shared axis. |
 | Settings, Categories, Add, Edit (and every other screen change) | **Simple** | Shared axis X: the new screen slides in from 30 dp to the right while fading in, the old one slides 30 dp to the left while fading out, 300 ms. Back is the reverse. |
 | Dialogs and menus | **Simple** | Fade in plus scale from 95 %, 200 ms. Out in 150 ms. |
-| Filtering by category | **Simple** for the list, creative for the chip | The list crossfades to the new result in 200 ms. |
-| Big cards ↔ grid | **Simple** | Fade-through: the old layout fades out in 100 ms, the new one fades in over 200 ms from 96 %. The toggle icon crossfades. |
-| Light/dark mode and app color | **Simple** | Every color of the scheme crossfades over 250 ms. The status and navigation bars switch with it. |
+| Filtering by category | Creative | The same motion as Ingredients ↔ Steps (`ContentSwitch`): the old list slides out to one side and is gone in 100 ms, the new one slides in from the side of the tapped chip, the cards arriving one after another. Old and new are never blended. Typing in the search field filters without it. The chip spreads its honey color and pops its check. |
+| Big cards ↔ grid | Creative | Each card shrinks or grows and moves to its new place (400 ms), fully visible the whole time. Its text fades out in the first 80 ms and back in during the last 120 ms. Cards that only now come on screen rise in staggered. No fade of the whole list. |
+| Light/dark mode and app color | Creative | The whole app switches underneath, and the old screen shrinks away through a circle that grows from the tapped circle or segment (400 ms, soft edge), covering everything including the status and navigation bars. One circle at a time. Nothing animates its own color meanwhile. |
 | Deleting a recipe or category | **Simple** | Shrinks to 90 % and fades, 200 ms; the rest slides up. |
 | Reordering (categories, ingredients on Edit) | **Simple** | Rows move to their new place, no lift, no pop. |
 | Lists changing (adding an ingredient, search) | **Simple** | New items fade in, the rest move to their new place. |
@@ -67,7 +74,7 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Errors (cards, helper lines under fields) | **Smooth** | The card slides down calmly and pushes the content; it leaves by fading and closing the gap. |
 | Category chip | Creative | The honey color spreads from the middle, the check mark pops. |
 | Color circles in Settings | Creative | The ring and the check pop. |
-| Segmented controls (Ingredients/Steps, Mode) | Creative | The thumb stretches while it slides. Ingredients/Steps content slides sideways in the same direction, the steps arrive staggered. |
+| Segmented controls (Ingredients/Steps, Mode) | Creative | The thumb stretches while it slides. Ingredients/Steps content switches with `ContentSwitch` (like the category chips), the steps arrive staggered. |
 | Numbers changing (servings, amounts) | Creative | Roll like a counter: up when the number grows, down when it shrinks, rows staggered. |
 | Waiting (link import) | Creative | The fried egg from the app icon wobbles; the yolk and white grow with each real stage; each stage mark pops. |
 | Waiting (pasted text, other short waits) | Creative | The egg wobbles without growing, instead of a spinner. |
@@ -81,8 +88,9 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 
 Before a PR that adds UI is ready, answer these for every new element:
 
-- [ ] Does it move between screens or change the whole screen or a whole list? Then it's simple.
-  Is it checking off an ingredient or an error? Then it's smooth. Only a control I touch is creative.
+- [ ] Does it move between screens? Then it's simple. Is it checking off an ingredient or an error?
+  Then it's smooth. What happens inside a screen (controls, lists changing, layout changes) is
+  creative.
 - [ ] How does it **arrive**? (pick a pattern above)
 - [ ] How does it **leave**?
 - [ ] What happens when I **tap** it?
