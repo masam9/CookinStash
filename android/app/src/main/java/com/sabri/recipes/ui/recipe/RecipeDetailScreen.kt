@@ -13,25 +13,24 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,11 +44,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,16 +60,15 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,9 +77,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -91,7 +92,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.sabri.recipes.R
 import com.sabri.recipes.data.db.IngredientEntity
@@ -105,7 +106,6 @@ import com.sabri.recipes.ui.LocalScreenScope
 import com.sabri.recipes.ui.LocalTopRoute
 import com.sabri.recipes.ui.Routes
 import com.sabri.recipes.ui.ScreenOrigin
-import com.sabri.recipes.ui.SharedKeys
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.categories.CategoryPickerDialog
 import com.sabri.recipes.ui.components.AnimatedDialog
@@ -114,21 +114,18 @@ import com.sabri.recipes.ui.components.CookIconButton
 import com.sabri.recipes.ui.components.CookTextButton
 import com.sabri.recipes.ui.components.DialogButton
 import com.sabri.recipes.ui.components.DialogCard
-import com.sabri.recipes.ui.components.DialogOrigin
 import com.sabri.recipes.ui.components.LinkButton
 import com.sabri.recipes.ui.components.NoticeCard
 import com.sabri.recipes.ui.components.RecipePicture
 import com.sabri.recipes.ui.components.RollingText
 import com.sabri.recipes.ui.components.RoundIconButton
 import com.sabri.recipes.ui.components.SegmentedControl
-import com.sabri.recipes.ui.components.dialogOrigin
-import com.sabri.recipes.ui.components.rememberDialogOrigin
 import com.sabri.recipes.ui.components.strikeThrough
-import com.sabri.recipes.ui.sharedPicture
-import com.sabri.recipes.ui.sharedScreenBounds
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
+import com.sabri.recipes.ui.theme.RecipeOpening
 import com.sabri.recipes.ui.theme.stepText
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -150,129 +147,90 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
     var checked by rememberSaveable(recipeId) { mutableStateOf(setOf<Long>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var pickCategories by remember { mutableStateOf(false) }
-    var dialogFrom by remember { mutableStateOf<Offset?>(null) }
-    val moreButton = rememberDialogOrigin()
-    val categoriesLink = rememberDialogOrigin()
     val app = appContainer()
     val reduce = LocalReduceMotion.current
+    // Plain scrolling (not a lazy list), so the sheet can be given a minimum height: then it can
+    // always be scrolled up over the whole picture and stays wherever it's left.
+    val scroll = rememberScrollState()
 
     val item = data
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val opening = rememberOpeningMotion(recipeId)
 
-    // Opened from a card's picture on Home: the picture travels here (it's shown from the link Home
-    // passed along, before the recipe has loaded), its corners straighten on the way, and the sheet
-    // slides up over it. Back plays it in reverse.
-    // Only between Home and here: not when Edit opens on top of the recipe, or closes again.
-    val origin = LocalScreenOrigin.current?.takeIf { it.kind == ScreenOrigin.Kind.PICTURE }
-    val screen = LocalScreenScope.current
-    val coveredByEdit = LocalTopRoute.current == Routes.EDIT
-    var arrived by rememberSaveable(recipeId) { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(Motion.Screen.toLong())
-        arrived = true
+    // A Surface for the text and icon color (onBackground; texts without an own color were black in
+    // dark mode before). Its background is drawn separately, so it can fade while the recipe opens.
+    Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val viewport = maxHeight
+            Box(Modifier.matchParentSize().then(opening.background).background(MaterialTheme.colorScheme.background))
+
+            val pictureUrl = item?.recipe?.thumbnailUrl ?: opening.origin?.pictureUrl
+            // Always drawn from this one place, so it stays the same picture once the recipe has loaded.
+            if (pictureUrl != null) {
+                RecipePicture(
+                    pictureUrl,
+                    item?.recipe?.title.orEmpty(),
+                    Modifier.fillMaxWidth().height(PictureHeight).then(opening.picture),
+                    shape = RectangleShape,
+                    fullSize = true,
+                )
+            }
+            if (item == null) return@BoxWithConstraints
+            val r = item.recipe
+            val base = r.servings
+            val current = servings ?: base
+            if (tab == 1) KeepScreenOn() // cooking mode while the steps are shown
+
+            val sheet: @Composable (Boolean) -> Unit = { onPicture ->
+                RecipeSheet(
+                    details = item,
+                    onSheet = onPicture,
+                    tab = tab,
+                    onTab = { tab = it },
+                    base = base,
+                    current = current,
+                    roll = roll,
+                    onServings = {
+                        roll = Motion.rollDirection(current, it)
+                        servings = it
+                    },
+                    checked = checked,
+                    onToggle = { id -> checked = if (id in checked) checked - id else checked + id },
+                    onClearChecks = { checked = emptySet() },
+                    onCopy = { copyList(context, item, base, current) },
+                    onOpenSource = { r.sourceUrl?.let { openUrl(context, it) } },
+                    onPickCategories = { pickCategories = true },
+                    reduce = reduce,
+                )
+            }
+            val buttons: @Composable (Modifier) -> Unit = { modifier ->
+                TopButtons(
+                    modifier = modifier,
+                    onBack = onBack,
+                    onShare = { shareList(context, item, base, current) },
+                    onEdit = onEdit,
+                    onDelete = { confirmDelete = true },
+                )
+            }
+
+            if (pictureUrl != null) {
+                // The picture (drawn above) stays put; the sheet scrolls up over it, the buttons float on top.
+                Column(Modifier.fillMaxSize().then(opening.sheet).verticalScroll(scroll)) {
+                    Spacer(Modifier.height(PictureHeight - SheetOverlap))
+                    Column(Modifier.heightIn(min = viewport).padding(bottom = 32.dp + bottomInset)) { sheet(true) }
+                }
+                buttons(Modifier.then(opening.buttons).statusBarsPadding().padding(12.dp))
+            } else {
+                // No picture: the buttons are a normal row, the content starts below them.
+                Column(Modifier.fillMaxSize()) {
+                    buttons(Modifier.statusBarsPadding().padding(12.dp))
+                    Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 32.dp + bottomInset)) { sheet(false) }
+                }
+            }
+        }
     }
-    val pictureCorner: State<Dp>? = if (origin != null && screen != null) {
-        screen.transition.animateDp({ Motion.tween(Motion.Screen, Motion.Standard) }, label = "corner") { state ->
-            val square = state == EnterExitState.Visible ||
-                (state == EnterExitState.PreEnter && arrived) ||
-                (state == EnterExitState.PostExit && coveredByEdit)
-            if (square) 0.dp else 20.dp
-        }
-    } else null
-    val sheetMotion = if (origin != null && screen != null) {
-        with(screen) {
-            Modifier.animateEnterExit(
-                enter = if (arrived) EnterTransition.None else slideInVertically(
-                    Motion.tween(Motion.Long - Motion.StaggerMillis, Motion.Enter, delayMillis = Motion.StaggerMillis),
-                ) { it },
-                exit = if (coveredByEdit) ExitTransition.None else slideOutVertically(Motion.tween(Motion.Medium, Motion.Exit)) { it },
-            )
-        }
-    } else Modifier
 
-    // Surface, not a plain Box: it sets the text and icon color for the background (onBackground).
-    // Without it, texts without an own color fell back to black, unreadable in dark mode.
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Box(Modifier.fillMaxSize()) {
-        val pictureUrl = item?.recipe?.thumbnailUrl ?: origin?.pictureUrl
-        val picture: @Composable () -> Unit = {
-            RecipePicture(
-                pictureUrl,
-                item?.recipe?.title.orEmpty(),
-                Modifier
-                    .then(if (origin != null) Modifier.sharedPicture(SharedKeys.picture(recipeId)) else Modifier)
-                    .then(if (pictureCorner != null) Modifier.roundedClip { pictureCorner.value } else Modifier)
-                    .fillMaxWidth()
-                    .height(PictureHeight),
-                shape = RectangleShape,
-            )
-        }
-        // Always drawn from this one place, so it stays the same picture once the recipe has loaded.
-        if (pictureUrl != null) picture()
-        if (item == null) return@Box
-        val r = item.recipe
-        val base = r.servings
-        val current = servings ?: base
-        val hasPicture = pictureUrl != null
-        if (tab == 1) KeepScreenOn() // cooking mode while the steps are shown
-
-        val content: LazyListScope.() -> Unit = {
-            recipeContent(
-                details = item,
-                onSheet = hasPicture,
-                tab = tab,
-                onTab = { tab = it },
-                base = base,
-                current = current,
-                roll = roll,
-                onServings = {
-                    roll = Motion.rollDirection(current, it)
-                    servings = it
-                },
-                checked = checked,
-                onToggle = { id -> checked = if (id in checked) checked - id else checked + id },
-                onClearChecks = { checked = emptySet() },
-                onCopy = { copyList(context, item, base, current) },
-                onOpenSource = { r.sourceUrl?.let { openUrl(context, it) } },
-                onPickCategories = {
-                    dialogFrom = categoriesLink.center()
-                    pickCategories = true
-                },
-                categoriesLink = categoriesLink,
-                reduce = reduce,
-            )
-        }
-        val buttons: @Composable (Modifier) -> Unit = { modifier ->
-            TopButtons(
-                modifier = modifier,
-                onBack = onBack,
-                onShare = { shareList(context, item, base, current) },
-                onEdit = onEdit,
-                onDelete = {
-                    dialogFrom = moreButton.center()
-                    confirmDelete = true
-                },
-                recipeId = recipeId,
-                moreButton = moreButton,
-            )
-        }
-
-        if (hasPicture) {
-            // The picture (drawn above) stays put; the sheet scrolls up over it, the buttons float on top.
-            LazyColumn(Modifier.fillMaxSize().then(sheetMotion), contentPadding = PaddingValues(bottom = 32.dp + bottomInset)) {
-                item(key = "picture-space") { Spacer(Modifier.height(PictureHeight - SheetOverlap)) }
-                content()
-            }
-            buttons(Modifier.statusBarsPadding().padding(12.dp))
-        } else {
-            // No picture: the buttons are a normal row, the content starts below them.
-            Column(Modifier.fillMaxSize()) {
-                buttons(Modifier.statusBarsPadding().padding(12.dp))
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 32.dp + bottomInset)) { content() }
-            }
-        }
-    } }
-
-    AnimatedDialog(value = if (confirmDelete) Unit else null, onDismissRequest = { confirmDelete = false }, from = dialogFrom) {
+    AnimatedDialog(value = if (confirmDelete) Unit else null, onDismissRequest = { confirmDelete = false }) {
         DialogCard(
             title = "Delete recipe?",
             text = { Text("This removes it from your library.") },
@@ -280,7 +238,7 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
                 DialogButton("Delete", onClick = {
                     confirmDelete = false
                     // Back on Home the card shrinks away first; the recipe is deleted right after.
-                    val after = if (Motion.extras(reduce)) Motion.Screen + Motion.Medium + Motion.StaggerMillis else 0
+                    val after = if (Motion.extras(reduce)) Motion.RecipeOpen + Motion.Dialog else 0
                     Leaving.deleteRecipe(app, recipeId, after)
                     onDeleted()
                 })
@@ -291,7 +249,6 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
     if (item != null) {
         CategoryPickerDialog(
             open = pickCategories,
-            from = dialogFrom,
             all = allCategories,
             selected = item.categories.map { it.id }.toSet(),
             onDismiss = { pickCategories = false },
@@ -304,29 +261,95 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
     }
 }
 
+/**
+ * Opening a recipe from its picture on Home, the one big moment (docs/design/MOTION.md), as one
+ * movement over [Motion.RecipeOpen] with [Motion.Enter]:
+ * - Home fades out in the first 100 ms (the nav host) while this screen's background fades in.
+ * - The picture grows from the card's bounds into the header, its corners going square. Only its
+ *   bounds change; it's the same full-size picture with the same centered crop the whole time.
+ * - The sheet is drawn above the picture and moves with its bottom edge, so its rounded top is
+ *   always visible, it never covers the title and there's never a gap. It fades in after Home has
+ *   gone, so the two screens' content is never visible at once.
+ * - The top buttons fade in at the end.
+ * Back plays it in reverse. Not when Edit opens on top or closes again: then everything stays put.
+ */
+private class OpeningMotion(
+    val origin: ScreenOrigin?,
+    val background: Modifier,
+    val picture: Modifier,
+    val sheet: Modifier,
+    val buttons: Modifier,
+)
+
+@Composable
+private fun rememberOpeningMotion(recipeId: Long): OpeningMotion {
+    val origin = LocalScreenOrigin.current
+    val screen = LocalScreenScope.current
+    if (origin == null || screen == null) return OpeningMotion(null, Modifier, Modifier, Modifier, Modifier)
+    val coveredByEdit = LocalTopRoute.current == Routes.EDIT
+    // After the first opening, coming back from Edit doesn't play it again.
+    var arrived by rememberSaveable(recipeId) { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(Motion.RecipeOpen.toLong())
+        arrived = true
+    }
+    val progress = screen.transition.animateFloat({ Motion.tween(Motion.RecipeOpen, Motion.Enter) }, label = "open") { state ->
+        when (state) {
+            EnterExitState.Visible -> 1f
+            EnterExitState.PreEnter -> if (arrived) 1f else 0f
+            EnterExitState.PostExit -> if (coveredByEdit) 1f else 0f
+        }
+    }
+    val fade = Motion.Fade
+    val enter = !arrived
+    val exit = !coveredByEdit
+    val pictureHeight = with(LocalDensity.current) { PictureHeight.toPx() }
+    return with(screen) {
+        OpeningMotion(
+            origin = origin,
+            background = Modifier.animateEnterExit(
+                enter = if (enter) fadeIn(Motion.tween(fade)) else EnterTransition.None,
+                exit = if (exit) fadeOut(Motion.tween(fade, delayMillis = Motion.RecipeOpen - fade)) else ExitTransition.None,
+            ),
+            picture = Modifier
+                .layout { measurable, constraints ->
+                    val full = Rect(0f, 0f, constraints.maxWidth.toFloat(), pictureHeight)
+                    val r = RecipeOpening.picture(origin.bounds, full, progress.value)
+                    val placeable = measurable.measure(
+                        Constraints.fixed(r.width.roundToInt().coerceAtLeast(1), r.height.roundToInt().coerceAtLeast(1)),
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }
+                }
+                .roundedClip { RecipeOpening.corner(origin.cornerPx, progress.value) },
+            sheet = Modifier
+                .graphicsLayer {
+                    val full = Rect(0f, 0f, size.width, pictureHeight)
+                    translationY = RecipeOpening.sheetOffset(origin.bounds, full, progress.value)
+                }
+                .animateEnterExit(
+                    enter = if (enter) fadeIn(Motion.tween(fade, delayMillis = fade)) else EnterTransition.None,
+                    exit = if (exit) fadeOut(Motion.tween(fade, delayMillis = Motion.RecipeOpen - 2 * fade)) else ExitTransition.None,
+                ),
+            buttons = Modifier.animateEnterExit(
+                enter = if (enter) fadeIn(Motion.tween(fade, delayMillis = Motion.RecipeOpen - fade)) else EnterTransition.None,
+                exit = if (exit) fadeOut(Motion.tween(fade)) else ExitTransition.None,
+            ),
+        )
+    }
+}
+
 /** Back on the left; share, edit and more on the right. Round 44 dp buttons in the surface color. */
 @Composable
-private fun TopButtons(
-    modifier: Modifier,
-    onBack: () -> Unit,
-    onShare: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    recipeId: Long,
-    moreButton: DialogOrigin,
-) {
+private fun TopButtons(modifier: Modifier, onBack: () -> Unit, onShare: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         RoundIconButton(R.drawable.ic_back, "Back", onBack)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RoundIconButton(R.drawable.ic_share, "Share ingredients", onShare)
-            RoundIconButton(
-                R.drawable.ic_edit, "Edit recipe", onEdit,
-                modifier = Modifier.sharedScreenBounds(SharedKeys.edit(recipeId), isScreen = false),
-            )
+            RoundIconButton(R.drawable.ic_edit, "Edit recipe", onEdit)
             Box {
-                RoundIconButton(R.drawable.ic_more, "More options", { menu = true }, modifier = Modifier.dialogOrigin(moreButton))
+                RoundIconButton(R.drawable.ic_more, "More options", { menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text("Delete") },
@@ -350,7 +373,8 @@ private fun SheetRow(modifier: Modifier = Modifier, content: @Composable () -> U
     }
 }
 
-private fun LazyListScope.recipeContent(
+@Composable
+private fun RecipeSheet(
     details: RecipeWithDetails,
     onSheet: Boolean,
     tab: Int,
@@ -365,22 +389,19 @@ private fun LazyListScope.recipeContent(
     onCopy: () -> Unit,
     onOpenSource: () -> Unit,
     onPickCategories: () -> Unit,
-    categoriesLink: DialogOrigin,
     reduce: Boolean,
 ) {
     val r = details.recipe
-    item(key = "title") {
-        val top = if (onSheet) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RectangleShape
-        Column(
-            Modifier.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background, top)
-                .padding(start = SidePadding, end = SidePadding, top = if (onSheet) 24.dp else 4.dp),
-        ) {
-            Text(r.title, style = MaterialTheme.typography.headlineLarge)
-            MetaLine(details, onPickCategories, categoriesLink)
-        }
+    val top = if (onSheet) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RectangleShape
+    Column(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background, top)
+            .padding(start = SidePadding, end = SidePadding, top = if (onSheet) 24.dp else 4.dp),
+    ) {
+        Text(r.title, style = MaterialTheme.typography.headlineLarge)
+        MetaLine(details, onPickCategories)
     }
-    if (r.sourceUrl != null) item(key = "source") {
+    if (r.sourceUrl != null) {
         SheetRow(Modifier.padding(top = 2.dp)) {
             LinkButton(
                 text = "Open in ${UrlParser.platformLabel(r.platform)}",
@@ -389,19 +410,17 @@ private fun LazyListScope.recipeContent(
             )
         }
     }
-    if (r.warnings.isNotEmpty()) item(key = "warnings") {
+    if (r.warnings.isNotEmpty()) {
         SheetRow(Modifier.padding(top = 8.dp)) { NoticeCard(r.warnings.joinToString("\n") { "• $it" }) }
     }
-    item(key = "tabs") {
-        SheetRow(Modifier.padding(top = 14.dp)) {
-            SegmentedControl(
-                selected = tab,
-                labels = listOf("Ingredients (${details.ingredients.size})", "Steps (${r.steps.size})"),
-                onSelect = onTab,
-            )
-        }
+    SheetRow(Modifier.padding(top = 14.dp)) {
+        SegmentedControl(
+            selected = tab,
+            labels = listOf("Ingredients (${details.ingredients.size})", "Steps (${r.steps.size})"),
+            onSelect = onTab,
+        )
     }
-    item(key = "tab-content") {
+    run {
         // Switching tabs: the old list slides out to one side, the new one comes in from the other,
         // in the direction of the tapped tab. The steps arrive one after another.
         val shift = with(LocalDensity.current) { 40.dp.roundToPx() }
@@ -411,7 +430,7 @@ private fun LazyListScope.recipeContent(
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(Motion.tween(Motion.Medium, Motion.Enter)) { dir * shift } + fadeIn(Motion.tween(Motion.Medium))) togetherWith
                     (slideOutHorizontally(Motion.tween(Motion.Short, Motion.Exit)) { -dir * shift } + fadeOut(Motion.tween(Motion.Short))) using
-                    SizeTransform(clip = false) { _, _ -> Motion.tween(Motion.Medium, Motion.Standard) }
+                    SizeTransform(clip = false) { _, _ -> snap() }
             },
             label = "tab",
         ) { shown ->
@@ -469,8 +488,8 @@ private fun LazyListScope.recipeContent(
                             Modifier.padding(top = if (i == 0) 14.dp else 18.dp).then(
                                 if (delay > 0) {
                                     Modifier.animateEnterExit(
-                                        enter = slideInHorizontally(Motion.tween(Motion.Medium, Motion.Enter, delay)) { shift } +
-                                            fadeIn(Motion.tween(Motion.Medium, delayMillis = delay)),
+                                        enter = slideInHorizontally(Motion.tween(Motion.Short, Motion.Enter, delay)) { shift } +
+                                            fadeIn(Motion.tween(Motion.Short, delayMillis = delay)),
                                         exit = ExitTransition.None,
                                     )
                                 } else Modifier,
@@ -486,7 +505,7 @@ private fun LazyListScope.recipeContent(
 /** "Prep 10 min · Cook 15 min · author · Dinner, Pasta". Tapping the categories opens the picker. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MetaLine(item: RecipeWithDetails, onPickCategories: () -> Unit, categoriesLink: DialogOrigin) {
+private fun MetaLine(item: RecipeWithDetails, onPickCategories: () -> Unit) {
     val r = item.recipe
     val info = RecipeSummary.detailLine(r.prepMinutes, r.cookMinutes, r.author)
     val categories = item.categories.joinToString(", ") { "${it.emoji} ${it.name}".trim() }
@@ -498,7 +517,6 @@ private fun MetaLine(item: RecipeWithDetails, onPickCategories: () -> Unit, cate
         Text(
             categories.ifEmpty { "Add to category" },
             Modifier.align(Alignment.CenterVertically)
-                .dialogOrigin(categoriesLink)
                 .clip(MaterialTheme.shapes.extraSmall)
                 .clickable(onClickLabel = "Change categories", role = Role.Button, onClick = onPickCategories)
                 .minimumInteractiveComponentSize(),
@@ -677,9 +695,9 @@ private fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
-/** Clips to a rounded rectangle whose corner [radius] may change every frame (read while drawing). */
-private fun Modifier.roundedClip(radius: () -> Dp): Modifier = drawWithContent {
-    val r = radius().toPx()
+/** Clips to a rounded rectangle whose corner radius (px) may change every frame (read while drawing). */
+private fun Modifier.roundedClip(radiusPx: () -> Float): Modifier = drawWithContent {
+    val r = radiusPx()
     if (r <= 0f) {
         drawContent()
     } else {

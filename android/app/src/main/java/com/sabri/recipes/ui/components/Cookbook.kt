@@ -13,26 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import coil.decode.DataSource
-import com.sabri.recipes.ui.theme.LocalReduceMotion
-import com.sabri.recipes.ui.theme.Motion
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,11 +29,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,29 +54,48 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.decode.DataSource
+import coil.request.ImageRequest
+import coil.size.Size as CoilSize
 import com.sabri.recipes.R
+import com.sabri.recipes.ui.theme.LocalReduceMotion
+import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.letterTile
 import com.sabri.recipes.ui.theme.mainButton
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 // Shared pieces of the "Cookbook" look (docs/design/cookbook). Screens use these instead of
 // styling Material components one by one, so the look stays the same everywhere.
@@ -295,33 +299,59 @@ fun CookIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: 
 
 /**
  * The round "Add recipe" / "New category" button. While [expanded] is false (scrolling down) it
- * shrinks to its icon; it springs back out with [Motion.pop]. TalkBack reads [text] either way.
+ * shrinks to its icon: first the label fades out, then the button narrows toward its right edge,
+ * which stays where it is. Growing back: it widens first (with [Motion.pop]), then the label fades
+ * in. So the text is never cut or outside the button. TalkBack reads [text] either way.
  */
 @Composable
 fun CookFab(text: String, @DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = true) {
     val press = rememberPress()
     val reduce = LocalReduceMotion.current
+    val width = remember { Animatable(if (expanded) 1f else 0f) }
+    val label = remember { Animatable(if (expanded) 1f else 0f) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            width.animateTo(1f, Motion.popOrTween(reduce))
+            label.animateTo(1f, Motion.tween(Motion.Fade))
+        } else {
+            label.animateTo(0f, Motion.tween(Motion.Fade))
+            width.animateTo(0f, Motion.tween(Motion.Dialog, Motion.Standard))
+        }
+    }
     FloatingActionButton(
         onClick = onClick,
-        modifier = modifier.squish(press),
+        modifier = modifier.squish(press).semantics { contentDescription = text },
         shape = CircleShape,
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         interactionSource = press,
     ) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            CookIcon(icon, if (expanded) null else text)
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandHorizontally(Motion.popOrTween(reduce), expandFrom = Alignment.Start) + fadeIn(Motion.tween(Motion.Short)),
-                exit = shrinkHorizontally(Motion.tween(Motion.Medium), shrinkTowards = Alignment.Start) + fadeOut(Motion.tween(Motion.Short)),
-                label = "fab",
-            ) {
-                Row {
-                    Spacer(Modifier.width(12.dp))
-                    Text(text, style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.width(4.dp))
-                }
+        Layout(
+            content = {
+                CookIcon(icon, null)
+                Text(
+                    text,
+                    Modifier.graphicsLayer { alpha = label.value }.clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            },
+        ) { measurables, _ ->
+            val iconPlaceable = measurables[0].measure(Constraints())
+            val labelPlaceable = measurables[1].measure(Constraints())
+            val side = 16.dp.roundToPx()
+            val gap = 12.dp.roundToPx()
+            val end = 20.dp.roundToPx()
+            val collapsed = side + iconPlaceable.width + side
+            val full = side + iconPlaceable.width + gap + labelPlaceable.width + end
+            val w = (collapsed + (full - collapsed) * width.value).roundToInt().coerceAtLeast(collapsed)
+            val h = maxOf(iconPlaceable.height, labelPlaceable.height)
+            layout(w, h) {
+                // While narrowing, the icon slides to the middle of the round button.
+                val iconX = side
+                iconPlaceable.place(iconX, (h - iconPlaceable.height) / 2)
+                labelPlaceable.place(iconX + iconPlaceable.width + gap, (h - labelPlaceable.height) / 2)
             }
         }
     }
@@ -394,10 +424,14 @@ fun LetterTile(title: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * A recipe's picture, cropped to [shape]. Falls back to the [LetterTile] when there is none or it
- * can't load. A picture that comes from the network or disk fades in while settling from 105 % to
- * its size; one already in memory (scrolling back, opening a recipe) just shows. [onLoaded] is
+ * A recipe's picture, cropped to [shape] (always centered). Falls back to the [LetterTile] when there
+ * is none or it can't load. A picture that comes from the network or disk fades in over
+ * [Motion.Dialog]; one already in memory just shows, so scrolling doesn't flicker. [onLoaded] is
  * called once the picture is there.
+ *
+ * [fullSize]: load the picture at its own size instead of the size it's first drawn at, and show the
+ * card's smaller copy from memory until then (no fade). The recipe screen uses this: its picture is
+ * first drawn at the card's size while it grows, and must stay sharp and keep its crop.
  */
 @Composable
 fun RecipePicture(
@@ -406,6 +440,7 @@ fun RecipePicture(
     modifier: Modifier = Modifier,
     shape: Shape = MaterialTheme.shapes.large,
     onLoaded: (() -> Unit)? = null,
+    fullSize: Boolean = false,
 ) {
     var failed by remember(url) { mutableStateOf(false) }
     val clipped = modifier.clip(shape)
@@ -414,28 +449,29 @@ fun RecipePicture(
     } else {
         val reduce = LocalReduceMotion.current
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
         val appear = remember(url) { mutableFloatStateOf(1f) }
+        val model: Any = remember(url, fullSize) {
+            if (!fullSize) url
+            else ImageRequest.Builder(context).data(url).size(CoilSize.ORIGINAL).placeholderMemoryCacheKey(url).build()
+        }
         Box(clipped.background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(
-                model = url,
+                model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.Center,
                 onSuccess = { state ->
                     onLoaded?.invoke()
-                    if (Motion.extras(reduce) && state.result.dataSource != DataSource.MEMORY_CACHE) {
+                    if (!fullSize && Motion.extras(reduce) && state.result.dataSource != DataSource.MEMORY_CACHE) {
                         appear.floatValue = 0f
                         scope.launch {
-                            animate(0f, 1f, animationSpec = Motion.tween(Motion.Long, Motion.Enter)) { v, _ -> appear.floatValue = v }
+                            animate(0f, 1f, animationSpec = Motion.tween(Motion.Dialog, Motion.Enter)) { v, _ -> appear.floatValue = v }
                         }
                     }
                 },
                 onError = { failed = true },
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val p = appear.floatValue
-                    alpha = p
-                    scaleX = 1.05f - 0.05f * p
-                    scaleY = 1.05f - 0.05f * p
-                },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = appear.floatValue },
             )
         }
     }
