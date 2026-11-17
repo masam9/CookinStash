@@ -9,16 +9,10 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -97,6 +91,13 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/**
+ * Changes whenever the app's colors change (color and mode). Parts that animate their own colors
+ * internally (Material's text fields) are keyed on it, so they take the new colors at once and never
+ * show a mix of old and new.
+ */
+val LocalThemeKey = staticCompositionLocalOf<Any> { Unit }
+
 /** Whether the app is dark right now (the chosen mode, or the phone's when it follows the phone). */
 val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
@@ -115,17 +116,21 @@ fun appColorScheme(color: AppColor, dark: Boolean): ColorScheme {
 
 /**
  * The app theme: the chosen [color] in the chosen [mode]. [AppMode.SYSTEM] follows the phone;
- * Light and Dark override it. Both apply at once, without restarting the app: every color of the
- * scheme crossfades to the new one over [Motion.Medium]. Also provides [LocalReduceMotion] from the
- * phone's animation setting.
+ * Light and Dark override it. Both apply at once, without restarting the app; when they're changed in
+ * Settings, the new colors spread out in a circle on top (ThemeReveal). Also provides
+ * [LocalReduceMotion] from the phone's animation setting.
  */
 @Composable
 fun RecipeTheme(color: AppColor = AppColor.DEFAULT, mode: AppMode = AppMode.DEFAULT, content: @Composable () -> Unit) {
     val dark = mode.isDark(isSystemInDarkTheme())
     val reduce = rememberReduceMotion()
-    CompositionLocalProvider(LocalAppDarkTheme provides dark, LocalReduceMotion provides reduce) {
+    CompositionLocalProvider(
+        LocalAppDarkTheme provides dark,
+        LocalReduceMotion provides reduce,
+        LocalThemeKey provides (color to dark),
+    ) {
         MaterialTheme(
-            colorScheme = animatedColorScheme(appColorScheme(color, dark), key = color to dark, reduce = reduce),
+            colorScheme = appColorScheme(color, dark),
             typography = AppTypography,
             shapes = AppShapes,
             content = content,
@@ -135,79 +140,3 @@ fun RecipeTheme(color: AppColor = AppColor.DEFAULT, mode: AppMode = AppMode.DEFA
 
 /** Dynamic (wallpaper) colors exist from Android 12 on; below that the Wallpaper color is hidden. */
 val wallpaperColorsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-/**
- * [target], but when [key] (the color and the mode) changes every color crossfades from the old
- * scheme to the new one. One progress value drives all colors, so they always move together. A
- * change during a crossfade starts from the colors shown at that moment. With "Remove animations" on
- * it switches at once. Keyed rather than compared, because the wallpaper scheme is a new object on
- * every call.
- */
-@Composable
-private fun animatedColorScheme(target: ColorScheme, key: Any, reduce: Boolean): ColorScheme {
-    var from by remember { mutableStateOf(target) }
-    var to by remember { mutableStateOf(target) }
-    var shownKey by remember { mutableStateOf(key) }
-    val progress = remember { Animatable(1f) }
-    LaunchedEffect(key) {
-        if (key == shownKey) return@LaunchedEffect
-        from = lerp(from, to, progress.value)
-        to = target
-        shownKey = key
-        if (reduce) {
-            progress.snapTo(1f)
-        } else {
-            progress.snapTo(0f)
-            progress.animateTo(1f, Motion.tween(Motion.Medium, Motion.Standard))
-        }
-    }
-    val p = progress.value
-    return when {
-        key != shownKey -> to // changed, but the crossfade starts on the next frame: keep the old colors until then
-        p >= 1f -> target
-        else -> lerp(from, to, p)
-    }
-}
-
-/** Every color of [a] moved [t] of the way to [b]. */
-internal fun lerp(a: ColorScheme, b: ColorScheme, t: Float): ColorScheme {
-    fun c(x: Color, y: Color) = if (x == y) x else lerp(x, y, t)
-    return a.copy(
-        primary = c(a.primary, b.primary),
-        onPrimary = c(a.onPrimary, b.onPrimary),
-        primaryContainer = c(a.primaryContainer, b.primaryContainer),
-        onPrimaryContainer = c(a.onPrimaryContainer, b.onPrimaryContainer),
-        inversePrimary = c(a.inversePrimary, b.inversePrimary),
-        secondary = c(a.secondary, b.secondary),
-        onSecondary = c(a.onSecondary, b.onSecondary),
-        secondaryContainer = c(a.secondaryContainer, b.secondaryContainer),
-        onSecondaryContainer = c(a.onSecondaryContainer, b.onSecondaryContainer),
-        tertiary = c(a.tertiary, b.tertiary),
-        onTertiary = c(a.onTertiary, b.onTertiary),
-        tertiaryContainer = c(a.tertiaryContainer, b.tertiaryContainer),
-        onTertiaryContainer = c(a.onTertiaryContainer, b.onTertiaryContainer),
-        background = c(a.background, b.background),
-        onBackground = c(a.onBackground, b.onBackground),
-        surface = c(a.surface, b.surface),
-        onSurface = c(a.onSurface, b.onSurface),
-        surfaceVariant = c(a.surfaceVariant, b.surfaceVariant),
-        onSurfaceVariant = c(a.onSurfaceVariant, b.onSurfaceVariant),
-        surfaceTint = c(a.surfaceTint, b.surfaceTint),
-        inverseSurface = c(a.inverseSurface, b.inverseSurface),
-        inverseOnSurface = c(a.inverseOnSurface, b.inverseOnSurface),
-        error = c(a.error, b.error),
-        onError = c(a.onError, b.onError),
-        errorContainer = c(a.errorContainer, b.errorContainer),
-        onErrorContainer = c(a.onErrorContainer, b.onErrorContainer),
-        outline = c(a.outline, b.outline),
-        outlineVariant = c(a.outlineVariant, b.outlineVariant),
-        scrim = c(a.scrim, b.scrim),
-        surfaceBright = c(a.surfaceBright, b.surfaceBright),
-        surfaceDim = c(a.surfaceDim, b.surfaceDim),
-        surfaceContainer = c(a.surfaceContainer, b.surfaceContainer),
-        surfaceContainerHigh = c(a.surfaceContainerHigh, b.surfaceContainerHigh),
-        surfaceContainerHighest = c(a.surfaceContainerHighest, b.surfaceContainerHighest),
-        surfaceContainerLow = c(a.surfaceContainerLow, b.surfaceContainerLow),
-        surfaceContainerLowest = c(a.surfaceContainerLowest, b.surfaceContainerLowest),
-    )
-}

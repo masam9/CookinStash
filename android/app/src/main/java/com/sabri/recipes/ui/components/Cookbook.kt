@@ -4,9 +4,9 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -56,6 +56,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -91,6 +93,7 @@ import coil.request.ImageRequest
 import coil.size.Size as CoilSize
 import com.sabri.recipes.R
 import com.sabri.recipes.ui.theme.LocalReduceMotion
+import com.sabri.recipes.ui.theme.LocalThemeKey
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.letterTile
 import com.sabri.recipes.ui.theme.mainButton
@@ -112,17 +115,22 @@ fun CookIcon(
     Icon(painterResource(icon), contentDescription, modifier.size(size), tint = tint)
 }
 
-/** Top bar of the inner screens: back arrow, Fraunces title, optional actions, no own color. */
+/**
+ * Top bar of the inner screens: back arrow, Fraunces title, optional actions, no own color. The
+ * background is drawn here rather than by TopAppBar, which animates its color with a spring: on a
+ * color or mode change it would lag behind the rest of the screen.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CookTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     TopAppBar(
         title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+        modifier = Modifier.background(MaterialTheme.colorScheme.background),
         navigationIcon = { CookIconButton(onClick = onBack) { CookIcon(R.drawable.ic_back, "Back") } },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
         ),
     )
 }
@@ -171,7 +179,8 @@ fun LabeledField(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(
+        // Material's field animates its colors itself; keyed on the theme, it takes new colors at once.
+        key(LocalThemeKey.current) { OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = fieldModifier.padding(top = 6.dp).fillMaxWidth().semantics { contentDescription = label },
@@ -184,7 +193,7 @@ fun LabeledField(
             trailingIcon = trailingIcon,
             shape = MaterialTheme.shapes.small,
             colors = fieldColors(container),
-        )
+        ) }
         // The helper line can be an error message, so it comes and goes the smooth way: a fade while
         // the space opens or closes. A changed text in the same line just replaces the old one.
         AnimatedContent(
@@ -526,11 +535,10 @@ fun SegmentedControl(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             labels.forEachIndexed { i, label ->
                 val isSelected = i == selected
-                val color by animateColorAsState(
-                    if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    Motion.tween(Motion.Short),
-                    label = "segment",
-                )
+                // The selection animates, the colors come from the theme as they are, so a color or
+                // mode change never makes the labels lag behind.
+                val on by animateFloatAsState(if (isSelected) 1f else 0f, Motion.tween(Motion.Short), label = "segment")
+                val color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onSurface, on)
                 Row(
                     Modifier.weight(1f)
                         .heightIn(min = 44.dp)

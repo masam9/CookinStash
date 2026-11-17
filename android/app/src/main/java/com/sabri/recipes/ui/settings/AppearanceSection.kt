@@ -7,6 +7,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,11 +26,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,10 +47,11 @@ import com.sabri.recipes.R
 import com.sabri.recipes.domain.AppColor
 import com.sabri.recipes.domain.AppMode
 import com.sabri.recipes.ui.components.CookIcon
-import com.sabri.recipes.ui.components.rememberPress
-import com.sabri.recipes.ui.components.squish
+import com.sabri.recipes.ui.components.LocalThemeReveal
 import com.sabri.recipes.ui.components.SectionHeading
 import com.sabri.recipes.ui.components.SegmentedControl
+import com.sabri.recipes.ui.components.rememberPress
+import com.sabri.recipes.ui.components.squish
 import com.sabri.recipes.ui.theme.LocalAppDarkTheme
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
@@ -56,19 +63,34 @@ private const val PerRow = 5
 /**
  * Settings → Appearance: the mode (System / Light / Dark) and the color. Both are saved and
  * applied the moment they are tapped; the Save button further down is only for the Gemini fields.
- * The whole app crossfades to the new colors (RecipeTheme).
+ * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal); choosing
+ * what's already selected, or a mode that doesn't change the colors, has no circle.
  */
 @Composable
 fun AppearanceSection(color: AppColor, mode: AppMode, onColor: (AppColor) -> Unit, onMode: (AppMode) -> Unit) {
+    val reveal = LocalThemeReveal.current
+    val dark = LocalAppDarkTheme.current
+    val systemDark = isSystemInDarkTheme()
+    fun change(from: Offset?, apply: () -> Unit) = reveal?.change(from, apply) ?: apply()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeading("Appearance")
 
         GroupLabel("Mode")
         val modes = AppMode.entries
+        val modeControl = remember { arrayOfNulls<LayoutCoordinates>(1) }
         SegmentedControl(
             selected = modes.indexOf(mode),
             labels = modes.map { it.label },
-            onSelect = { onMode(modes[it]) },
+            onSelect = { i ->
+                val next = modes[i]
+                when {
+                    next == mode -> Unit
+                    // "System" while the phone already has the same mode: the colors stay, no circle.
+                    next.isDark(systemDark) == dark -> onMode(next)
+                    else -> change(segmentCenter(modeControl[0], i, modes.size)) { onMode(next) }
+                }
+            },
+            modifier = Modifier.onPlaced { modeControl[0] = it },
             role = Role.RadioButton,
             checkMark = true,
         )
@@ -76,7 +98,7 @@ fun AppearanceSection(color: AppColor, mode: AppMode, onColor: (AppColor) -> Uni
         GroupLabel("Color")
         // Wallpaper colors only exist from Android 12 on; below that the option isn't shown.
         val colors = AppColor.entries.filter { it != AppColor.WALLPAPER || wallpaperColorsSupported }
-        ColorGrid(colors, selected = color, onSelect = onColor)
+        ColorGrid(colors, selected = color, onSelect = { option, from -> if (option != color) change(from) { onColor(option) } })
         Text(color.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -91,7 +113,7 @@ private fun GroupLabel(text: String) {
  * one option is selected, so TalkBack reads e.g. "Rose water, selected, 3 of 9".
  */
 @Composable
-private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor) -> Unit) {
+private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor, Offset?) -> Unit) {
     val dark = LocalAppDarkTheme.current
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         colors.chunked(PerRow).forEach { row ->
@@ -101,7 +123,7 @@ private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (App
                         option = option,
                         scheme = appColorScheme(option, dark),
                         selected = option == selected,
-                        onClick = { onSelect(option) },
+                        onClick = { from -> onSelect(option, from) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -114,12 +136,13 @@ private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (App
 
 /**
  * A circle with the option's colors and its name below. Selected: ring, check mark and bold name;
- * the ring and the check pop in.
+ * the ring and the check pop in. [onClick] gets the circle's center (root coordinates).
  */
 @Composable
-private fun ColorOption(option: AppColor, scheme: ColorScheme, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun ColorOption(option: AppColor, scheme: ColorScheme, selected: Boolean, onClick: (Offset?) -> Unit, modifier: Modifier) {
     val reduce = LocalReduceMotion.current
     val press = rememberPress()
+    val circle = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val ring by animateFloatAsState(if (selected) 1f else 0f, Motion.popOrTween(reduce), label = "ring")
     val ringColor = MaterialTheme.colorScheme.onSurface
     Column(
@@ -130,7 +153,7 @@ private fun ColorOption(option: AppColor, scheme: ColorScheme, selected: Boolean
                 interactionSource = press,
                 indication = ripple(),
                 role = Role.RadioButton,
-                onClick = onClick,
+                onClick = { onClick(circle[0]?.takeIf { it.isAttached }?.boundsInRoot()?.center) },
             )
             .heightIn(min = 48.dp)
             .padding(vertical = 6.dp),
@@ -138,6 +161,7 @@ private fun ColorOption(option: AppColor, scheme: ColorScheme, selected: Boolean
     ) {
         Box(
             Modifier.size(60.dp)
+                .onPlaced { circle[0] = it }
                 .squish(press)
                 .drawBehind {
                     if (ring > 0.01f) {
@@ -188,4 +212,10 @@ private fun Swatch(scheme: ColorScheme) {
         drawArc(scheme.tertiaryContainer, startAngle = 90f, sweepAngle = 90f, useCenter = true)
         drawArc(bottomRight, startAngle = 0f, sweepAngle = 90f, useCenter = true)
     }
+}
+
+/** The middle of segment [index] of [count] in the control at [coordinates] (root coordinates). */
+private fun segmentCenter(coordinates: LayoutCoordinates?, index: Int, count: Int): Offset? {
+    val bounds = coordinates?.takeIf { it.isAttached }?.boundsInRoot() ?: return null
+    return Offset(bounds.left + bounds.width * (index + 0.5f) / count, bounds.center.y)
 }

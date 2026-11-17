@@ -10,12 +10,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import com.sabri.recipes.ui.AppNavHost
 import com.sabri.recipes.ui.LaunchRequest
+import com.sabri.recipes.ui.components.LocalThemeReveal
+import com.sabri.recipes.ui.components.ThemeRevealOverlay
+import com.sabri.recipes.ui.components.rememberThemeReveal
 import com.sabri.recipes.ui.theme.RecipeTheme
 import com.sabri.recipes.work.Notifications
 
@@ -36,14 +45,24 @@ class MainActivity : ComponentActivity() {
             val color by settings.appColor.collectAsState()
             val mode by settings.appMode.collectAsState()
             val dark = mode.isDark(isSystemInDarkTheme())
-            // The status and navigation bar icons follow the app's mode, not the phone's: a dark
-            // app on a light phone needs light icons, and the other way round.
-            LaunchedEffect(dark) { applySystemBars(dark) }
             RecipeTheme(color = color, mode = mode) {
-                AppNavHost(
-                    launch = launch.value,
-                    onLaunchHandled = { launch.value = null },
-                )
+                // Changing the color or mode in Settings: the new colors spread out in a circle.
+                val reveal = rememberThemeReveal()
+                // The status and navigation bar icons follow the app's mode, not the phone's: a dark
+                // app on a light phone needs light icons, and the other way round. During the circle
+                // they switch once it has passed the status bar.
+                var barsDark by remember { mutableStateOf(dark) }
+                LaunchedEffect(dark, reveal.barsShowNew) { if (reveal.barsShowNew) barsDark = dark }
+                LaunchedEffect(barsDark) { applySystemBars(barsDark) }
+                CompositionLocalProvider(LocalThemeReveal provides reveal) {
+                    Box(Modifier.fillMaxSize()) {
+                        AppNavHost(
+                            launch = launch.value,
+                            onLaunchHandled = { launch.value = null },
+                        )
+                        ThemeRevealOverlay(reveal)
+                    }
+                }
             }
         }
     }
