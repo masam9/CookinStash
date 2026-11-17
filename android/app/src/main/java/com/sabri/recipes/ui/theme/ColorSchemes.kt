@@ -421,3 +421,16 @@ val FixedColorSets: Map<AppColor, ColorSet> = mapOf(
     AppColor.COCOA to CocoaColors,
     AppColor.PEPPER to PepperColors,
 )
+
+/**
+ * The fried egg from the app icon (tools/icon/gen_icon.py), drawn on the import screen while the app
+ * waits. It's the brand illustration, so these stay the same in every app color and mode.
+ */
+object EggColors {
+    val White = Color(0xFFFBEED3)
+    val Yolk = Color(0xFFF5B83D)
+    val YolkRing = Color(0xFFF3D99F)
+    val Highlight = Color(0xFFFFF1CF)
+    val CrispDeep = Color(0xFFB8712A)
+    val CrispGold = Color(0xFFDDA04F)
+}

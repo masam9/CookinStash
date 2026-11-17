@@ -1,13 +1,19 @@
 package com.sabri.recipes.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +29,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,29 +54,51 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.decode.DataSource
+import coil.request.ImageRequest
+import coil.size.Size as CoilSize
 import com.sabri.recipes.R
+import com.sabri.recipes.ui.theme.LocalReduceMotion
+import com.sabri.recipes.ui.theme.LocalThemeKey
+import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.letterTile
 import com.sabri.recipes.ui.theme.mainButton
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 // Shared pieces of the "Cookbook" look (docs/design/cookbook). Screens use these instead of
 // styling Material components one by one, so the look stays the same everywhere.
@@ -83,17 +115,22 @@ fun CookIcon(
     Icon(painterResource(icon), contentDescription, modifier.size(size), tint = tint)
 }
 
-/** Top bar of the inner screens: back arrow, Fraunces title, optional actions, no own color. */
+/**
+ * Top bar of the inner screens: back arrow, Fraunces title, optional actions, no own color. The
+ * background is drawn here rather than by TopAppBar, which animates its color with a spring: on a
+ * color or mode change it would lag behind the rest of the screen.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CookTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     TopAppBar(
         title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
-        navigationIcon = { IconButton(onClick = onBack) { CookIcon(R.drawable.ic_back, "Back") } },
+        modifier = Modifier.background(MaterialTheme.colorScheme.background),
+        navigationIcon = { CookIconButton(onClick = onBack) { CookIcon(R.drawable.ic_back, "Back") } },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
         ),
     )
 }
@@ -135,17 +172,18 @@ fun LabeledField(
     fieldModifier: Modifier = Modifier,
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier) {
         Text(
             label,
             Modifier.clearAndSetSemantics {},
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(
+        // Material's field animates its colors itself; keyed on the theme, it takes new colors at once.
+        key(LocalThemeKey.current) { OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = fieldModifier.fillMaxWidth().semantics { contentDescription = label },
+            modifier = fieldModifier.padding(top = 6.dp).fillMaxWidth().semantics { contentDescription = label },
             placeholder = placeholder?.let { { Text(it) } },
             singleLine = singleLine,
             minLines = minLines,
@@ -155,9 +193,26 @@ fun LabeledField(
             trailingIcon = trailingIcon,
             shape = MaterialTheme.shapes.small,
             colors = fieldColors(container),
-        )
-        if (helper != null) {
-            Text(helper, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) }
+        // The helper line can be an error message, so it comes and goes the smooth way: a fade while
+        // the space opens or closes. A changed text in the same line just replaces the old one.
+        AnimatedContent(
+            targetState = helper,
+            contentKey = { it == null },
+            transitionSpec = {
+                fadeIn(Motion.tween(Motion.Medium)) togetherWith fadeOut(Motion.tween(Motion.Short)) using
+                    SizeTransform(clip = false) { _, _ -> Motion.tween(Motion.Medium) }
+            },
+            label = "helper",
+        ) { shown ->
+            if (shown != null) {
+                Text(
+                    shown,
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -165,11 +220,13 @@ fun LabeledField(
 /** The main action of a screen: filled, fully round, 52 dp high, full width. */
 @Composable
 fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val press = rememberPress()
     Button(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier = modifier.squish(press).fillMaxWidth().heightIn(min = 52.dp),
         enabled = enabled,
         shape = CircleShape,
+        interactionSource = press,
     ) { Text(text, style = MaterialTheme.typography.mainButton) }
 }
 
@@ -183,12 +240,14 @@ fun SecondaryButton(
     @DrawableRes icon: Int? = null,
     content: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val press = rememberPress()
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = modifier.squish(press).fillMaxWidth().heightIn(min = 48.dp),
         enabled = enabled,
         shape = CircleShape,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        interactionSource = press,
     ) {
         if (content != null) {
             content()
@@ -205,7 +264,13 @@ fun SecondaryButton(
 /** A link with an icon in front ("Open in TikTok", "Get a free key"). At least 48 dp high. */
 @Composable
 fun LinkButton(text: String, @DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+    val press = rememberPress()
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.squish(press).heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        interactionSource = press,
+    ) {
         CookIcon(icon, null, size = 18.dp)
         Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, textDecoration = TextDecoration.Underline)
@@ -223,13 +288,82 @@ fun RoundIconButton(
     container: Color = MaterialTheme.colorScheme.surface,
     content: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val press = rememberPress()
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier.size(44.dp),
+        modifier = modifier.squish(press).size(44.dp),
         enabled = enabled,
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = container, contentColor = content),
+        interactionSource = press,
     ) { CookIcon(icon, contentDescription) }
+}
+
+/** A plain icon button (48 dp) that squishes when pressed. */
+@Composable
+fun CookIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
+    val press = rememberPress()
+    IconButton(onClick = onClick, modifier = modifier.squish(press), enabled = enabled, interactionSource = press, content = content)
+}
+
+/**
+ * The round "Add recipe" / "New category" button. While [expanded] is false (scrolling down) it
+ * shrinks to its icon: first the label fades out, then the button narrows toward its right edge,
+ * which stays where it is. Growing back: it widens first (with [Motion.pop]), then the label fades
+ * in. So the text is never cut or outside the button. TalkBack reads [text] either way.
+ */
+@Composable
+fun CookFab(text: String, @DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = true) {
+    val press = rememberPress()
+    val reduce = LocalReduceMotion.current
+    val width = remember { Animatable(if (expanded) 1f else 0f) }
+    val label = remember { Animatable(if (expanded) 1f else 0f) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            width.animateTo(1f, Motion.popOrTween(reduce))
+            label.animateTo(1f, Motion.tween(Motion.Fade))
+        } else {
+            label.animateTo(0f, Motion.tween(Motion.Fade))
+            width.animateTo(0f, Motion.tween(Motion.Dialog, Motion.Standard))
+        }
+    }
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = modifier.squish(press).semantics { contentDescription = text },
+        shape = CircleShape,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        interactionSource = press,
+    ) {
+        Layout(
+            content = {
+                CookIcon(icon, null)
+                Text(
+                    text,
+                    Modifier.graphicsLayer { alpha = label.value }.clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            },
+        ) { measurables, _ ->
+            val iconPlaceable = measurables[0].measure(Constraints())
+            val labelPlaceable = measurables[1].measure(Constraints())
+            val side = 16.dp.roundToPx()
+            val gap = 12.dp.roundToPx()
+            val end = 20.dp.roundToPx()
+            val collapsed = side + iconPlaceable.width + side
+            val full = side + iconPlaceable.width + gap + labelPlaceable.width + end
+            val w = (collapsed + (full - collapsed) * width.value).roundToInt().coerceAtLeast(collapsed)
+            val h = maxOf(iconPlaceable.height, labelPlaceable.height)
+            layout(w, h) {
+                // While narrowing, the icon slides to the middle of the round button.
+                val iconX = side
+                iconPlaceable.place(iconX, (h - iconPlaceable.height) / 2)
+                labelPlaceable.place(iconX + iconPlaceable.width + gap, (h - labelPlaceable.height) / 2)
+            }
+        }
+    }
 }
 
 /** Light-green card with a short message: the model notice and the "you can leave the app" hint. */
@@ -298,21 +432,55 @@ fun LetterTile(title: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** A recipe's picture, cropped to [shape]. Falls back to the [LetterTile] when there is none or it can't load. */
+/**
+ * A recipe's picture, cropped to [shape] (always centered). Falls back to the [LetterTile] when there
+ * is none or it can't load. A picture that comes from the network or disk fades in over
+ * [Motion.Dialog]; one already in memory just shows, so scrolling doesn't flicker. [onLoaded] is
+ * called once the picture is there.
+ *
+ * [fullSize]: load the picture at its own size instead of the size it's first drawn at, and show the
+ * card's smaller copy from memory until then (no fade). The recipe screen uses this: its picture is
+ * first drawn at the card's size while it grows, and must stay sharp and keep its crop.
+ */
 @Composable
-fun RecipePicture(url: String?, title: String, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.large) {
+fun RecipePicture(
+    url: String?,
+    title: String,
+    modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.large,
+    onLoaded: (() -> Unit)? = null,
+    fullSize: Boolean = false,
+) {
     var failed by remember(url) { mutableStateOf(false) }
     val clipped = modifier.clip(shape)
     if (url == null || failed) {
         LetterTile(title, clipped)
     } else {
+        val reduce = LocalReduceMotion.current
+        val scope = rememberCoroutineScope()
+        val context = LocalContext.current
+        val appear = remember(url) { mutableFloatStateOf(1f) }
+        val model: Any = remember(url, fullSize) {
+            if (!fullSize) url
+            else ImageRequest.Builder(context).data(url).size(CoilSize.ORIGINAL).placeholderMemoryCacheKey(url).build()
+        }
         Box(clipped.background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(
-                model = url,
+                model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.Center,
+                onSuccess = { state ->
+                    onLoaded?.invoke()
+                    if (!fullSize && Motion.extras(reduce) && state.result.dataSource != DataSource.MEMORY_CACHE) {
+                        appear.floatValue = 0f
+                        scope.launch {
+                            animate(0f, 1f, animationSpec = Motion.tween(Motion.Dialog, Motion.Enter)) { v, _ -> appear.floatValue = v }
+                        }
+                    }
+                },
                 onError = { failed = true },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = appear.floatValue },
             )
         }
     }
@@ -320,9 +488,10 @@ fun RecipePicture(url: String?, title: String, modifier: Modifier = Modifier, sh
 
 /**
  * A segmented control (Ingredients / Steps, System / Light / Dark): a track in surfaceVariant, the
- * selected part raised in the surface color and bold. [role] is what TalkBack calls each part
- * ([Role.Tab] for tabs, [Role.RadioButton] for a choice); [checkMark] adds a check to the selected
- * part, so it isn't marked by color and weight alone.
+ * selected part raised in the surface color and bold. The raised part slides to the tapped segment
+ * and stretches on the way. [role] is what TalkBack calls each part ([Role.Tab] for tabs,
+ * [Role.RadioButton] for a choice); [checkMark] adds a check to the selected part (it pops in), so
+ * it isn't marked by color and weight alone.
  */
 @Composable
 fun SegmentedControl(
@@ -333,40 +502,73 @@ fun SegmentedControl(
     role: Role = Role.Tab,
     checkMark: Boolean = false,
 ) {
-    Row(
+    val reduce = LocalReduceMotion.current
+    val count = labels.size
+    val position = remember { Animatable(selected.toFloat()) }
+    // Where the thumb was when this selection started, to know how far it has travelled.
+    val from = remember(selected) { Snapshot.withoutReadObservation { position.value } }
+    LaunchedEffect(selected) { position.animateTo(selected.toFloat(), Motion.tween(Motion.Medium, Motion.Standard)) }
+    val thumbShape = RoundedCornerShape(10.dp)
+    val thumbColor = MaterialTheme.colorScheme.surface
+    Box(
         modifier.fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(4.dp)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        labels.forEachIndexed { i, label ->
-            val isSelected = i == selected
-            val shape = RoundedCornerShape(10.dp)
-            val color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            Row(
-                Modifier.weight(1f)
-                    .heightIn(min = 44.dp)
-                    .then(if (isSelected) Modifier.shadow(1.dp, shape) else Modifier)
-                    .clip(shape)
-                    .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                    .selectable(selected = isSelected, role = role, onClick = { onSelect(i) })
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (checkMark && isSelected) {
-                    CookIcon(R.drawable.ic_check, null, tint = color, size = 18.dp)
-                    Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier.matchParentSize().layout { measurable, constraints ->
+                val gap = 4.dp.roundToPx()
+                val width = ((constraints.maxWidth - gap * (count - 1)) / count).coerceAtLeast(0)
+                val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    val p = position.value
+                    val travel = selected - from
+                    val travelled = if (travel == 0f) 1f else (p - from) / travel
+                    placeable.placeWithLayer(((width + gap) * p).roundToInt(), 0) {
+                        scaleX = Motion.thumbStretch(travelled, reduce)
+                    }
                 }
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = color,
-                    textAlign = TextAlign.Center,
-                )
+            },
+        ) { Box(Modifier.fillMaxSize().shadow(1.dp, thumbShape).background(thumbColor, thumbShape)) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            labels.forEachIndexed { i, label ->
+                val isSelected = i == selected
+                // The selection animates, the colors come from the theme as they are, so a color or
+                // mode change never makes the labels lag behind.
+                val on by animateFloatAsState(if (isSelected) 1f else 0f, Motion.tween(Motion.Short), label = "segment")
+                val color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onSurface, on)
+                Row(
+                    Modifier.weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(thumbShape)
+                        .selectable(selected = isSelected, role = role, onClick = { onSelect(i) })
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (checkMark) {
+                        AnimatedVisibility(
+                            visible = isSelected,
+                            enter = expandHorizontally(Motion.tween(Motion.Short)) + scaleIn(Motion.popOrTween(reduce)),
+                            exit = shrinkHorizontally(Motion.tween(Motion.Short)) + fadeOut(Motion.tween(Motion.Short)),
+                            label = "check",
+                        ) {
+                            Row {
+                                CookIcon(R.drawable.ic_check, null, tint = color, size = 18.dp)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                        }
+                    }
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = color,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }

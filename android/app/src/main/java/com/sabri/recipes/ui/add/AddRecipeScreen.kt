@@ -5,6 +5,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,12 +48,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -68,13 +81,20 @@ import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.ActionRow
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookTopBar
+import com.sabri.recipes.ui.components.EggGrowth
+import com.sabri.recipes.ui.components.FriedEgg
 import com.sabri.recipes.ui.components.LabeledField
 import com.sabri.recipes.ui.components.MainButton
 import com.sabri.recipes.ui.components.NoticeCard
+import com.sabri.recipes.ui.components.rememberPress
+import com.sabri.recipes.ui.components.squish
+import com.sabri.recipes.ui.theme.LocalReduceMotion
+import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.work.ExtractWork
 import com.sabri.recipes.work.ExtractWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -163,6 +183,14 @@ fun AddRecipeScreen(
     LaunchedEffect(Unit) {
         if (link.isBlank()) clipboardUrl(context)?.let { link = it; fromClipboard = true }
     }
+    val reduce = LocalReduceMotion.current
+    // The last import step shown, so the waiting view still has it while it finishes or fades out.
+    val lastWorking = remember { arrayOfNulls<AddState.Working>(1) }
+    (state as? AddState.Working)?.let { lastWorking[0] = it }
+    // Same for the error card while it fades out.
+    val lastFailure = remember { arrayOfNulls<AddState.Failed>(1) }
+    (state as? AddState.Failed)?.let { lastFailure[0] = it }
+
     LaunchedEffect(state) {
         (state as? AddState.Done)?.let { done ->
             // The app replaced a retired AI model during this import: say so once. A toast, because
@@ -171,6 +199,8 @@ fun AddRecipeScreen(
                 Toast.makeText(context, notice, Toast.LENGTH_LONG).show()
                 app.settings.setModelSwitchNotice(null)
             }
+            // Let the last stage mark pop and the egg hop before the recipe opens.
+            if (Motion.extras(reduce)) delay(Motion.Screen.toLong())
             onImported(done.recipeId)
         }
     }
@@ -179,74 +209,107 @@ fun AddRecipeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { CookTopBar("Add recipe", onBack) },
     ) { padding ->
-        Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            (state as? AddState.Working)?.let { working ->
-                val stage = working.stage
-                if (stage == null) WorkingOnText() else WorkingOnLink(link, stage)
-                return@Column
-            }
-            val failure = state as? AddState.Failed
-            val retry = { if (pasteMode) vm.importText(caption, UrlParser.findUrl(link)) else vm.importLink(link) }
-
-            if (!pasteMode) {
-                Text("Paste a link from Instagram, TikTok or YouTube.", style = MaterialTheme.typography.bodyLarge)
-                LabeledField(
-                    label = "Link",
-                    value = link,
-                    onValueChange = { link = it; fromClipboard = false; if (state is AddState.Failed) vm.reset() },
-                    helper = if (fromClipboard) "Found in your clipboard." else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                )
-                MainButton("Get recipe", onClick = { vm.importLink(link) }, enabled = UrlParser.findUrl(link) != null)
-            } else {
-                Text(
-                    "Paste the recipe text, for example the caption of the post. The ingredients are pulled out for you.",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                LabeledField(
-                    label = "Recipe text",
-                    value = caption,
-                    onValueChange = { caption = it },
-                    singleLine = false,
-                    minLines = 8,
-                )
-                MainButton(
-                    "Extract ingredients",
-                    onClick = { vm.importText(caption, UrlParser.findUrl(link)) },
-                    enabled = caption.isNotBlank(),
-                )
-            }
-
-            val second = failure?.let { secondAction(it.code) }
-            failure?.let { f ->
-                ErrorCard(
-                    failure = f,
-                    second = second,
-                    onRetry = retry,
-                    onPaste = { pasteMode = true; vm.reset() },
-                    onSettings = onSettings,
-                )
-            }
-
-            Column(Modifier.padding(top = 8.dp)) {
-                Text(
-                    "Other ways to add",
-                    Modifier.padding(bottom = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (pasteMode) {
-                    ActionRow(R.drawable.ic_link, "Use a link instead") { pasteMode = false; vm.reset() }
-                } else if (second != SecondAction.PASTE) {
-                    // When the error card already offers "Paste text", the row would say the same.
-                    ActionRow(R.drawable.ic_notes, "Paste recipe text") { pasteMode = true; vm.reset() }
+        // Waiting (the egg) and the form replace each other: the whole screen changes, so it's a
+        // simple fade-through.
+        val waiting = state is AddState.Working || state is AddState.Done
+        AnimatedContent(
+            targetState = waiting,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+            transitionSpec = {
+                fadeIn(Motion.tween(Motion.Dialog, Motion.Enter, delayMillis = Motion.Fade)) togetherWith
+                    fadeOut(Motion.tween(Motion.Fade, Motion.Exit))
+            },
+            contentAlignment = Alignment.TopCenter,
+            label = "add",
+        ) { showWaiting ->
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (showWaiting) {
+                    val saved = state is AddState.Done
+                    val stage = lastWorking[0]?.stage
+                    if (stage == null) WorkingOnText(saved) else WorkingOnLink(link, stage, saved)
+                    return@Column
                 }
-                ActionRow(R.drawable.ic_edit, "Type it myself", onManual)
+                val failure = state as? AddState.Failed
+                val retry = { if (pasteMode) vm.importText(caption, UrlParser.findUrl(link)) else vm.importLink(link) }
+
+                if (!pasteMode) {
+                    Text("Paste a link from Instagram, TikTok or YouTube.", style = MaterialTheme.typography.bodyLarge)
+                    LabeledField(
+                        label = "Link",
+                        value = link,
+                        onValueChange = { link = it; fromClipboard = false; if (state is AddState.Failed) vm.reset() },
+                        helper = if (fromClipboard) "Found in your clipboard." else null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                    )
+                    MainButton("Get recipe", onClick = { vm.importLink(link) }, enabled = UrlParser.findUrl(link) != null)
+                } else {
+                    Text(
+                        "Paste the recipe text, for example the caption of the post. The ingredients are pulled out for you.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    LabeledField(
+                        label = "Recipe text",
+                        value = caption,
+                        onValueChange = { caption = it },
+                        singleLine = false,
+                        minLines = 8,
+                    )
+                    MainButton(
+                        "Extract ingredients",
+                        onClick = { vm.importText(caption, UrlParser.findUrl(link)) },
+                        enabled = caption.isNotBlank(),
+                    )
+                }
+
+                val second = failure?.let { secondAction(it.code) }
+                Column {
+                    // Errors are the calm kind of motion: the card slides down and pushes the rest
+                    // down; it leaves by fading while the gap closes. No shake, no pop.
+                    val errorShown = remember { MutableTransitionState(false) }
+                    errorShown.targetState = failure != null
+                    AnimatedVisibility(
+                        visibleState = errorShown,
+                        enter = expandVertically(Motion.tween(Motion.Medium, Motion.Standard), expandFrom = Alignment.Top) +
+                            slideInVertically(Motion.tween(Motion.Medium, Motion.Enter)) { -it / 4 } +
+                            fadeIn(Motion.tween(Motion.Medium)),
+                        exit = fadeOut(Motion.tween(Motion.Short)) +
+                            shrinkVertically(Motion.tween(Motion.Medium, Motion.Standard), shrinkTowards = Alignment.Top),
+                        label = "error",
+                    ) {
+                        lastFailure[0]?.let { f ->
+                            Box(Modifier.padding(bottom = 16.dp)) {
+                                ErrorCard(
+                                    failure = f,
+                                    second = secondAction(f.code),
+                                    onRetry = retry,
+                                    onPaste = { pasteMode = true; vm.reset() },
+                                    onSettings = onSettings,
+                                )
+                            }
+                        }
+                    }
+
+                    Column(Modifier.padding(top = 8.dp)) {
+                        Text(
+                            "Other ways to add",
+                            Modifier.padding(bottom = 4.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (pasteMode) {
+                            ActionRow(R.drawable.ic_link, "Use a link instead") { pasteMode = false; vm.reset() }
+                        } else if (second != SecondAction.PASTE) {
+                            // When the error card already offers "Paste text", the row would say the same.
+                            ActionRow(R.drawable.ic_notes, "Paste recipe text") { pasteMode = true; vm.reset() }
+                        }
+                        ActionRow(R.drawable.ic_edit, "Type it myself", onManual)
+                    }
+                }
             }
         }
     }
@@ -254,20 +317,15 @@ fun AddRecipeScreen(
 
 /** Link import: headline, the link, the three steps, and that the app may be left. */
 @Composable
-private fun WorkingOnLink(sharedText: String, stage: ImportStage) {
+private fun WorkingOnLink(sharedText: String, stage: ImportStage, saved: Boolean) {
     val url = UrlParser.findUrl(sharedText)
     Column(
         Modifier.fillMaxWidth().padding(top = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CircularProgressIndicator(
-            Modifier.size(64.dp),
-            color = MaterialTheme.colorScheme.primary,
-            strokeWidth = 6.dp,
-            trackColor = MaterialTheme.colorScheme.outlineVariant,
-            strokeCap = StrokeCap.Round,
-        )
+        // The egg grows one step per finished stage and is only full once the recipe is saved.
+        FriedEgg(EggGrowth.forLink(stage, saved), wobbling = !saved, hop = saved, modifier = Modifier.size(88.dp))
         Text("Reading your recipe", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         if (url != null) {
             Text(
@@ -284,9 +342,10 @@ private fun WorkingOnLink(sharedText: String, stage: ImportStage) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            StageRow("Got the video", ImportStage.READING.statusWhile(stage))
-            StageRow("Gemini is watching it", ImportStage.GEMINI.statusWhile(stage))
-            StageRow("Writing down ingredients and steps", ImportStage.SAVING.statusWhile(stage))
+            fun status(of: ImportStage) = if (saved) ImportStage.Status.DONE else of.statusWhile(stage)
+            StageRow("Got the video", status(ImportStage.READING))
+            StageRow("Gemini is watching it", status(ImportStage.GEMINI))
+            StageRow("Writing down ingredients and steps", status(ImportStage.SAVING))
         }
     }
     NoticeCard("You can leave the app. You get a notification when the recipe is ready.", icon = R.drawable.ic_bell)
@@ -299,9 +358,22 @@ private fun WorkingOnLink(sharedText: String, stage: ImportStage) {
     )
 }
 
-/** One step: filled circle with a check when done, a small spinner and bold text while running, an empty circle while waiting. */
+/**
+ * One step: filled circle with a check when done (it pops in), a small spinner and bold text while
+ * running (a still ring with "Remove animations" on), an empty circle while waiting.
+ */
 @Composable
 private fun StageRow(label: String, status: ImportStage.Status) {
+    val reduce = LocalReduceMotion.current
+    val markScale = remember { mutableFloatStateOf(1f) }
+    val lastStatus = remember { arrayOf(status) }
+    remember(status) {
+        if (status == ImportStage.Status.DONE && lastStatus[0] != ImportStage.Status.DONE && Motion.extras(reduce)) markScale.floatValue = 0.4f
+        lastStatus[0] = status
+    }
+    LaunchedEffect(status) {
+        if (markScale.floatValue < 1f) animate(markScale.floatValue, 1f, animationSpec = Motion.pop()) { v, _ -> markScale.floatValue = v }
+    }
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 52.dp)
@@ -318,16 +390,32 @@ private fun StageRow(label: String, status: ImportStage.Status) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             when (status) {
                 ImportStage.Status.DONE -> Box(
-                    Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                    Modifier.size(24.dp)
+                        .graphicsLayer {
+                            scaleX = markScale.floatValue
+                            scaleY = markScale.floatValue
+                        }
+                        .background(MaterialTheme.colorScheme.primary, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { CookIcon(R.drawable.ic_check, null, tint = MaterialTheme.colorScheme.onPrimary, size = 16.dp) }
-                ImportStage.Status.CURRENT -> CircularProgressIndicator(
-                    Modifier.size(20.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 3.dp,
-                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                    strokeCap = StrokeCap.Round,
-                )
+                ImportStage.Status.CURRENT -> if (Motion.loops(reduce)) {
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant,
+                        strokeCap = StrokeCap.Round,
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        progress = { 0.3f },
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant,
+                        strokeCap = StrokeCap.Round,
+                    )
+                }
                 ImportStage.Status.WAITING -> Box(
                     Modifier.size(24.dp).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
                 )
@@ -344,21 +432,15 @@ private fun StageRow(label: String, status: ImportStage.Status) {
     }
 }
 
-/** Pasted text: no steps, just the spinner. */
+/** Pasted text: no steps, so the egg wobbles without growing; it fills out and hops once saved. */
 @Composable
-private fun WorkingOnText() {
+private fun WorkingOnText(saved: Boolean) {
     Column(
         Modifier.fillMaxWidth().padding(top = 64.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        CircularProgressIndicator(
-            Modifier.size(48.dp),
-            color = MaterialTheme.colorScheme.primary,
-            strokeWidth = 5.dp,
-            trackColor = MaterialTheme.colorScheme.outlineVariant,
-            strokeCap = StrokeCap.Round,
-        )
+        FriedEgg(EggGrowth.forText(saved), wobbling = !saved, hop = saved, modifier = Modifier.size(72.dp))
         Text("Reading the recipe…", style = MaterialTheme.typography.bodyLarge)
     }
 }
@@ -395,19 +477,24 @@ private fun ErrorCard(
                 Text(failure.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val retryPress = rememberPress()
                 Button(
                     onClick = onRetry,
-                    modifier = Modifier.heightIn(min = 44.dp),
+                    modifier = Modifier.squish(retryPress).heightIn(min = 44.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = content, contentColor = container),
+                    interactionSource = retryPress,
                 ) { Text("Retry", style = MaterialTheme.typography.labelLarge) }
                 if (second != null) {
+                    val secondPress = rememberPress()
                     OutlinedButton(
                         onClick = if (second == SecondAction.SETTINGS) onSettings else onPaste,
-                        modifier = Modifier.heightIn(min = 44.dp),
+                        modifier = Modifier.squish(secondPress)
+                            .heightIn(min = 44.dp),
                         shape = CircleShape,
                         border = BorderStroke(1.dp, content),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = content),
+                        interactionSource = secondPress,
                     ) {
                         Text(if (second == SecondAction.SETTINGS) "Settings" else "Paste text", style = MaterialTheme.typography.labelLarge)
                     }

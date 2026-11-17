@@ -11,6 +11,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -89,6 +91,13 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/**
+ * Changes whenever the app's colors change (color and mode). Parts that animate their own colors
+ * internally (Material's text fields) are keyed on it, so they take the new colors at once and never
+ * show a mix of old and new.
+ */
+val LocalThemeKey = staticCompositionLocalOf<Any> { Unit }
+
 /** Whether the app is dark right now (the chosen mode, or the phone's when it follows the phone). */
 val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
@@ -107,12 +116,19 @@ fun appColorScheme(color: AppColor, dark: Boolean): ColorScheme {
 
 /**
  * The app theme: the chosen [color] in the chosen [mode]. [AppMode.SYSTEM] follows the phone;
- * Light and Dark override it. Both apply at once, without restarting the app.
+ * Light and Dark override it. Both apply at once, without restarting the app; when they're changed in
+ * Settings, the new colors spread out in a circle on top (ThemeReveal). Also provides
+ * [LocalReduceMotion] from the phone's animation setting.
  */
 @Composable
 fun RecipeTheme(color: AppColor = AppColor.DEFAULT, mode: AppMode = AppMode.DEFAULT, content: @Composable () -> Unit) {
     val dark = mode.isDark(isSystemInDarkTheme())
-    CompositionLocalProvider(LocalAppDarkTheme provides dark) {
+    val reduce = rememberReduceMotion()
+    CompositionLocalProvider(
+        LocalAppDarkTheme provides dark,
+        LocalReduceMotion provides reduce,
+        LocalThemeKey provides (color to dark),
+    ) {
         MaterialTheme(
             colorScheme = appColorScheme(color, dark),
             typography = AppTypography,

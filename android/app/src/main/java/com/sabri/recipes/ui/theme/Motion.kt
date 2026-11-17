@@ -1,0 +1,259 @@
+package com.sabri.recipes.ui.theme
+
+import android.content.ContentResolver
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.PI
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * How things move in CookinStash. The rules for when to use what are in docs/design/MOTION.md;
+ * screens use only these values, never their own durations or curves.
+ */
+object Motion {
+    /** Quick fades: the old content leaving in a fade-through or a screen change. */
+    const val Fade = 100
+
+    /** Small state changes inside a screen: colors, a check mark, a dialog closing. */
+    const val Short = 150
+
+    /** Dialogs and menus appearing (fade plus scale from 95 %). */
+    const val Dialog = 200
+
+    /** Taps that change content inside a screen: tabs, chips, counters. */
+    const val Medium = 250
+
+    /** Moving between screens (shared axis), and changes of the whole screen or a whole list. */
+    const val Screen = 300
+
+    /** Opening a recipe from its picture, the one big moment. */
+    const val RecipeOpen = 400
+
+    /** Things arriving (decelerate). */
+    val Enter = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    /** Things leaving (accelerate). */
+    val Exit = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+
+    /** Something moving from A to B on screen. */
+    val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    /** One slow shape change of the egg while the app waits (a loop, so it may be longer than [Screen]). */
+    const val Wobble = 1600
+
+    /** The small bounce on a check, a selected circle, a finished stage. */
+    fun <T> pop(): SpringSpec<T> = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)
+
+    /** Items arriving one after another: this much later per item… */
+    const val StaggerMillis = 25
+
+    /** …for at most this many items; the rest arrive together with the last of them. */
+    const val StaggerItems = 5
+
+    /** Steps arriving one by one after switching to the Steps tab. Off: they arrive together. */
+    const val StaggerSteps = true
+
+    /** How far a screen slides in the shared axis transition, in dp. */
+    const val ScreenSlideDp = 30
+
+    /** How far the list must scroll one way before the "Add recipe" button shrinks or grows, in dp. */
+    const val FabScrollDp = 48
+
+    /** Pressed buttons shrink to this size, then spring back. */
+    const val PressScale = 0.96f
+
+    fun <T> tween(durationMillis: Int, easing: Easing = Standard, delayMillis: Int = 0): TweenSpec<T> =
+        androidx.compose.animation.core.tween(durationMillis, delayMillis, easing)
+
+    /** [pop] normally, a plain [tween] when animations are reduced (no bounce). */
+    fun <T> popOrTween(reduce: Boolean): FiniteAnimationSpec<T> = if (reduce) tween(Motion.Short) else pop()
+
+    // ── Rules that don't need a phone (unit-tested) ─────────────────────────────────────────────
+
+    /** "Remove animations" is on when Android's animator duration scale is 0. */
+    fun reduceMotionFor(animatorDurationScale: Float): Boolean = animatorDurationScale == 0f
+
+    /** Delay of the item at [index] in a staggered group; 0 for everyone when reduced or [enabled] is off. */
+    fun staggerDelay(index: Int, reduce: Boolean, enabled: Boolean = true): Int =
+        if (reduce || !enabled || index <= 0) 0 else min(index, StaggerItems - 1) * StaggerMillis
+
+    /** Whether the small creative extras run: pop, stretch, squish, rise, wobble. */
+    fun extras(reduce: Boolean): Boolean = !reduce
+
+    /** Whether looping animations (the egg wobble) run. */
+    fun loops(reduce: Boolean): Boolean = !reduce
+
+    /**
+     * How wide the segmented-control thumb is while it travels: 1 at both ends, 25 % wider halfway.
+     * [travelled] runs 0 → 1 from the old segment to the new one.
+     */
+    fun thumbStretch(travelled: Float, reduce: Boolean): Float =
+        if (reduce) 1f else 1f + 0.25f * sin(PI.toFloat() * travelled.coerceIn(0f, 1f))
+
+    /** Which way changed numbers roll: up when the value grows, down when it shrinks. */
+    fun rollDirection(from: Int?, to: Int?): Roll = when {
+        from == null || to == null || from == to -> Roll.NONE
+        to > from -> Roll.UP
+        else -> Roll.DOWN
+    }
+
+    enum class Roll { UP, DOWN, NONE }
+
+    /**
+     * Which way a list slides when switching between two chips (or tabs): 1 = the new content comes
+     * in from the right (tapped to the right of the selected one), -1 = from the left.
+     */
+    fun slideDirection(fromIndex: Int, toIndex: Int): Int = if (toIndex < fromIndex) -1 else 1
+
+    /**
+     * The card text while cards resize between big cards and the grid ([progress] 0 → 1): it fades
+     * out in the first 80 ms and back in during the last 120 ms of the 400 ms, so two sizes of the same
+     * text are never shown at once.
+     */
+    fun resizeTextAlpha(progress: Float): Float = when {
+        progress >= 1f -> 1f
+        progress < 0.2f -> 1f - progress / 0.2f
+        progress > 0.7f -> (progress - 0.7f) / 0.3f
+        else -> 0f
+    }
+
+    /** How long cards take to resize and move between big cards and the grid. */
+    const val Resize = 400
+
+    /** How long the circle with the new colors takes to cover the screen. */
+    const val Reveal = 400
+
+    /** The circle's radius at [progress]: from 0 until it has passed the farthest corner, soft edge included. */
+    fun revealRadius(progress: Float, center: Offset, width: Float, height: Float, softEdge: Float): Float =
+        (farthestCorner(center, width, height) + softEdge) * progress.coerceIn(0f, 1f)
+
+    /** True once a circle of [radius] around [center] covers the whole status bar (the top edge). */
+    fun revealCoversTop(center: Offset, radius: Float, width: Float): Boolean =
+        radius >= max(hypot(center.x, center.y), hypot(width - center.x, center.y))
+
+    private fun farthestCorner(c: Offset, w: Float, h: Float): Float =
+        max(max(hypot(c.x, c.y), hypot(w - c.x, c.y)), max(hypot(c.x, h - c.y), hypot(w - c.x, h - c.y)))
+}
+
+/**
+ * Lets only one run of something happen at a time: starting a new run makes every older one stale,
+ * so it can stop at once (used for the color circle: a second tap finishes the first circle).
+ */
+class SingleRun {
+    private var current = 0
+
+    fun start(): Int = ++current
+
+    fun isCurrent(run: Int): Boolean = run == current
+}
+
+/**
+ * Decides when the "Add recipe" button shrinks or grows while scrolling: only after the list has
+ * moved [thresholdPx] one way. A small move back and forth changes nothing. [onScroll] gets the
+ * scroll delta (negative = the content moves up, i.e. scrolling down the list) and returns the new
+ * state, or null when it stays the same.
+ */
+class ScrollLatch(private val thresholdPx: Float, expanded: Boolean = true) {
+    var expanded = expanded
+        private set
+    private var travelled = 0f
+
+    fun onScroll(delta: Float): Boolean? {
+        if (delta == 0f) return null
+        // A change of direction starts counting again.
+        if (travelled != 0f && (delta > 0f) != (travelled > 0f)) travelled = 0f
+        travelled += delta
+        val next = when {
+            travelled <= -thresholdPx -> false
+            travelled >= thresholdPx -> true
+            else -> return null
+        }
+        travelled = 0f
+        if (next == expanded) return null
+        expanded = next
+        return next
+    }
+
+    /** Back at the top of the list: always expanded. */
+    fun atTop(): Boolean? {
+        travelled = 0f
+        if (expanded) return null
+        expanded = true
+        return true
+    }
+}
+
+/**
+ * Where things are while a recipe opens from its picture, for [progress] 0 (the card on Home) to 1
+ * (the recipe screen). Pure, so it can be tested.
+ */
+object RecipeOpening {
+    /** The picture's bounds: from the card's picture to the full-width header. */
+    fun picture(from: Rect, to: Rect, progress: Float): Rect = Rect(
+        lerpF(from.left, to.left, progress),
+        lerpF(from.top, to.top, progress),
+        lerpF(from.right, to.right, progress),
+        lerpF(from.bottom, to.bottom, progress),
+    )
+
+    /**
+     * How far the sheet is pushed down: always so that its top stays on the picture's bottom edge
+     * (minus the usual overlap), so there's never a gap or a covered title.
+     */
+    fun sheetOffset(from: Rect, to: Rect, progress: Float): Float = lerpF(from.bottom - to.bottom, 0f, progress)
+
+    /** The picture's corner radius: the card's at 0, square at 1. */
+    fun corner(fromRadius: Float, progress: Float): Float = lerpF(fromRadius, 0f, progress)
+
+    private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
+}
+
+/** True when the phone's "Remove animations" is on: everything instant, loops still, no extras. */
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
+/**
+ * Reads Android's animator duration scale and follows it while the app is open. Compose itself
+ * already finishes its animations at once when the scale is 0; this flag also stops the loops and
+ * skips the extras.
+ */
+@Composable
+internal fun rememberReduceMotion(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    var reduce by remember { mutableStateOf(readReduceMotion(resolver)) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduce = readReduceMotion(resolver)
+            }
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        reduce = readReduceMotion(resolver)
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return reduce
+}
+
+private fun readReduceMotion(resolver: ContentResolver): Boolean =
+    Motion.reduceMotionFor(Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f))

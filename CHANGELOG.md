@@ -3,6 +3,25 @@
 All notable changes to CookinStash (formerly Recipe Saver). Versions follow [Semantic Versioning](https://semver.org/).
 The newest version is at the top. Each section below is used as the GitHub Release notes.
 
+## [0.7.0] - 2026-11-17
+
+### Added
+- Animations across the app: recipes open from their picture, screens slide in and out, cards move into place when you switch the view, and numbers roll when you change servings (#26)
+- A fried egg from the app icon now shows how far the app is while it reads a video
+
+### Changed
+- Changing the color or the mode in Settings: the new colors spread out in a circle from where you tapped
+- Choosing a category slides the list sideways, like switching between ingredients and steps
+- Checking off ingredients is smoother, and errors slide in calmly instead of popping up
+- The "Add recipe" button gets smaller while you scroll down, so it covers less of your recipes
+- If you've turned off animations on your phone, CookinStash follows that setting
+
+### Fixed
+- Home: the search field and the categories no longer scroll under the clock and status icons
+- Recipe: the page can be scrolled up over the whole picture and stays where you leave it
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.6.0...v0.7.0
+
 ## [0.6.0] - 2026-11-16
 
 ### Added

@@ -1,12 +1,29 @@
 package com.sabri.recipes.ui.home
 
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,37 +34,67 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,18 +102,44 @@ import com.sabri.recipes.R
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.RecipeWithDetails
 import com.sabri.recipes.domain.RecipeSummary
+import com.sabri.recipes.ui.Leaving
+import com.sabri.recipes.ui.LocalScreenScope
+import com.sabri.recipes.ui.PictureOrigin
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.ContentSwitch
+import com.sabri.recipes.ui.components.CookFab
 import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.CookIconButton
+import com.sabri.recipes.ui.components.CookTextButton
 import com.sabri.recipes.ui.components.MainButton
 import com.sabri.recipes.ui.components.NoticeCard
 import com.sabri.recipes.ui.components.RecipePicture
+import com.sabri.recipes.ui.components.crossfadeSource
+import com.sabri.recipes.ui.components.dropIn
 import com.sabri.recipes.ui.components.fieldColors
+import com.sabri.recipes.ui.components.popIn
+import com.sabri.recipes.ui.components.rememberListCrossfade
+import com.sabri.recipes.ui.components.rememberPress
+import com.sabri.recipes.ui.components.riseIn
+import com.sabri.recipes.ui.components.squish
+import com.sabri.recipes.ui.theme.LocalReduceMotion
+import com.sabri.recipes.ui.theme.LocalThemeKey
+import com.sabri.recipes.ui.theme.Motion
+import com.sabri.recipes.ui.theme.ScrollLatch
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(repo: RecipeRepository) : ViewModel() {
@@ -86,7 +159,7 @@ private val SidePadding = 20.dp
 @Composable
 fun HomeScreen(
     onAdd: () -> Unit,
-    onOpen: (Long) -> Unit,
+    onOpen: (id: Long, picture: PictureOrigin?) -> Unit,
     onCategories: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -98,93 +171,238 @@ fun HomeScreen(
     val recipes by vm.recipes.collectAsState()
     val compact by app.settings.homeCompact.collectAsState()
     val modelNotice by app.settings.modelSwitchNotice.collectAsState()
+    val reduce = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
     val list = recipes
     // Nothing saved at all (not just nothing matching the search or filter).
     val libraryEmpty = list != null && list.isEmpty() && query.isEmpty() && selected == null
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val grid = rememberLazyGridState()
+    val crossfade = rememberListCrossfade()
+    // Tapping a chip: the old cards slide out as a picture (the real ones are hidden meanwhile), and
+    // the new cards come in as new items (a new key generation), staggered, from the chip's side.
+    var hideCards by remember { mutableStateOf(false) }
+    var generation by rememberSaveable { mutableIntStateOf(0) }
+    var enterDirection by remember { mutableIntStateOf(1) }
+    val filterArrivals = remember { Arrivals() }
+    // Switching between big cards and the grid: cards that only now come on screen rise in.
+    val viewArrivals = remember { Arrivals() }
+    var switchJob by remember { mutableStateOf<Job?>(null) }
+    val shift = with(density) { ContentSwitch.ShiftDp.dp.roundToPx() }
+
+    // The "Add recipe" button shrinks after scrolling down 48 dp and grows after scrolling up 48 dp
+    // or at the top. Small moves back and forth change nothing.
+    var fabExpanded by remember { mutableStateOf(true) }
+    val latch = remember { ScrollLatch(with(density) { Motion.FabScrollDp.dp.toPx() }) }
+    val scrollWatcher = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                latch.onScroll(available.y)?.let { fabExpanded = it }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(grid) {
+        snapshotFlow { grid.canScrollBackward }.collect { canScrollUp ->
+            if (!canScrollUp) latch.atTop()?.let { fabExpanded = it }
+        }
+    }
+
+    // The notice stays in the list while it fades out after OK, then the gap closes.
+    var notice by remember { mutableStateOf(modelNotice) }
+    var noticeLeaving by remember { mutableStateOf(false) }
+    LaunchedEffect(modelNotice) {
+        if (modelNotice != null) {
+            notice = modelNotice
+            noticeLeaving = false
+        } else if (notice != null) {
+            noticeLeaving = true
+            if (Motion.extras(reduce)) delay(Motion.Short.toLong())
+            notice = null
+            noticeLeaving = false
+        }
+    }
+
+    /** The bottom of the chips row in the grid (px), so the crossfade leaves the chips' own motion alone. */
+    fun chipsBottom(): Float =
+        grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chips" }?.let { (it.offset.y + it.size.height).toFloat() } ?: 0f
+
+    fun chipIndex(category: Long?): Int = if (category == null) 0 else categories.indexOfFirst { it.id == category } + 1
+
+    fun filter(category: Long?) {
+        if (category == selected) return
+        if (!Motion.extras(reduce)) {
+            vm.selectedCategory.value = category
+            return
+        }
+        val direction = Motion.slideDirection(chipIndex(selected), chipIndex(category))
+        val wasRunning = crossfade.showing
+        switchJob?.cancel()
+        switchJob = scope.launch {
+            try {
+                // Tapping again while it runs: the old switch ends at once, this one starts from what's shown.
+                crossfade.clear()
+                hideCards = false
+                if (wasRunning) repeat(2) { withFrameNanos { } }
+                if (!crossfade.capture(chipsBottom())) {
+                    vm.selectedCategory.value = category
+                    return@launch
+                }
+                hideCards = true
+                enterDirection = direction
+                vm.selectedCategory.value = category
+                val leaving = launch { crossfade.slideOut(direction, shift) }
+                // Wait for the new result (a database query), then let the new cards come in.
+                withTimeoutOrNull(Motion.Screen.toLong()) { vm.recipes.drop(1).first() }
+                filterArrivals.start()
+                generation++
+                hideCards = false
+                leaving.join()
+            } finally {
+                hideCards = false
+            }
+        }
+    }
+
+    fun toggleView() {
+        viewArrivals.start()
+        app.settings.setHomeCompact(!compact)
+    }
+
+    // Cards move to their new place: after switching the view (with their resize) and after a delete.
+    val cardPlacement: FiniteAnimationSpec<IntOffset> = Motion.tween(Motion.Resize, Motion.Standard)
+    // The card whose picture is opening into the recipe screen: hidden here while Home fades out.
+    var opened by remember { mutableStateOf<Long?>(null) }
+    val leavingHome = LocalScreenScope.current?.transition?.targetState == EnterExitState.PostExit
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (list != null && !libraryEmpty) {
-                ExtendedFloatingActionButton(
+                CookFab(
+                    text = "Add recipe",
+                    icon = R.drawable.ic_add,
                     onClick = onAdd,
-                    icon = { CookIcon(R.drawable.ic_add, null) },
-                    text = { Text("Add recipe", style = MaterialTheme.typography.labelLarge) },
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    expanded = fabExpanded,
                     modifier = Modifier.padding(bottom = bottomInset),
                 )
             }
         },
     ) { padding ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(if (compact) 2 else 1),
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = 96.dp + bottomInset),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            fullWidth("header") {
-                Header(
-                    compact = compact,
-                    onToggleView = { app.settings.setHomeCompact(!compact) },
-                    onCategories = onCategories,
-                    onSettings = onSettings,
-                )
-            }
-            modelNotice?.let { notice ->
-                fullWidth("notice") {
-                    NoticeCard(
-                        text = notice,
-                        modifier = Modifier.padding(top = 14.dp),
-                        action = {
-                            TextButton(onClick = { app.settings.setModelSwitchNotice(null) }) {
-                                Text("OK", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                        },
-                    )
-                }
-            }
-            if (!libraryEmpty) {
-                fullWidth("search") { SearchField(query, onChange = { vm.query.value = it }) }
-                fullWidth("chips") {
-                    CategoryChips(
-                        categories = categories.map { it.id to "${it.emoji} ${it.name}".trim() },
-                        selected = selected,
-                        onSelect = { vm.selectedCategory.value = it },
-                    )
-                }
-            }
-            when {
-                list == null -> Unit
-                libraryEmpty -> fullWidth("empty") { EmptyLibrary(onAdd) }
-                list.isEmpty() -> fullWidth("no-match") {
-                    Text(
-                        "No recipes match.",
-                        Modifier.fillMaxWidth().padding(top = 64.dp),
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                else -> items(list, key = { it.recipe.id }) { item ->
-                    RecipeCard(
-                        item = item,
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(if (compact) 2 else 1),
+                state = grid,
+                modifier = Modifier.fillMaxSize().crossfadeSource(crossfade).nestedScroll(scrollWatcher),
+                contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = 96.dp + bottomInset),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                fullWidth("header") {
+                    Header(
                         compact = compact,
-                        onClick = { onOpen(item.recipe.id) },
-                        modifier = Modifier.padding(bottom = if (compact) 8.dp else 12.dp),
+                        onToggleView = ::toggleView,
+                        onCategories = onCategories,
+                        onSettings = onSettings,
                     )
                 }
+                notice?.let { text ->
+                    fullWidth("notice") {
+                        val gone by animateFloatAsState(if (noticeLeaving) 1f else 0f, Motion.tween(Motion.Short, Motion.Exit), label = "notice")
+                        NoticeCard(
+                            text = text,
+                            modifier = Modifier.padding(top = 14.dp)
+                                .dropIn()
+                                .graphicsLayer { alpha = 1f - gone },
+                            action = {
+                                CookTextButton(
+                                    "OK",
+                                    onClick = { app.settings.setModelSwitchNotice(null) },
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            },
+                        )
+                    }
+                }
+                if (!libraryEmpty) {
+                    fullWidth("search") { SearchField(query, onChange = { vm.query.value = it }) }
+                    fullWidth("chips") {
+                        CategoryChips(
+                            categories = categories.map { it.id to "${it.emoji} ${it.name}".trim() },
+                            selected = selected,
+                            onSelect = ::filter,
+                        )
+                    }
+                }
+                when {
+                    list == null -> Unit
+                    libraryEmpty -> fullWidth("empty") { EmptyLibrary(onAdd) }
+                    list.isEmpty() -> fullWidth("no-match") {
+                        Text(
+                            "No recipes match.",
+                            Modifier.fillMaxWidth().padding(top = 64.dp),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    else -> items(list, key = { "$generation:${it.recipe.id}" }) { item ->
+                        val id = item.recipe.id
+                        val fromFilter = remember { filterArrivals.claim() }
+                        val fromView = remember { viewArrivals.claim() }
+                        val resize = rememberCardResize(compact)
+                        val resizing by remember { derivedStateOf { resize.active } }
+                        val shown = remember { MutableTransitionState(fromFilter == null) }.apply { targetState = true }
+                        AnimatedVisibility(
+                            visibleState = shown,
+                            modifier = Modifier
+                                .animateItem(fadeInSpec = null, placementSpec = cardPlacement, fadeOutSpec = null)
+                                // A card that's resizing is drawn above the ones that only arrive.
+                                .zIndex(if (resizing) 1f else 0f),
+                            enter = if (fromFilter != null) {
+                                ContentSwitch.enter(enterDirection, shift, Motion.staggerDelay(fromFilter, reduce))
+                            } else EnterTransition.None,
+                            exit = ExitTransition.None,
+                            label = "card",
+                        ) {
+                            RecipeCard(
+                                item = item,
+                                compact = compact,
+                                resize = resize,
+                                leaving = id in Leaving.recipes,
+                                hidePicture = leavingHome && opened == id,
+                                hidden = { hideCards },
+                                riseDelay = fromView?.let { Motion.Short + Motion.staggerDelay(it, reduce) },
+                                onClick = { picture ->
+                                    opened = id.takeIf { picture != null }
+                                    onOpen(id, picture)
+                                },
+                                modifier = Modifier.padding(bottom = if (compact) 8.dp else 12.dp),
+                            )
+                        }
+                    }
+                }
             }
+            // The status bar gets the background color, so nothing scrolls under the clock.
+            Box(
+                Modifier.fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(MaterialTheme.colorScheme.background),
+            )
         }
     }
 }
 
+/** A full-width row of the grid; it moves to its new place when something above it comes or goes. */
 private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) {
-    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) {
+        Box(Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.tween(Motion.Screen, Motion.Standard), fadeOutSpec = null)) {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -192,12 +410,14 @@ private fun Header(compact: Boolean, onToggleView: () -> Unit, onCategories: () 
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
         // The icons sit 8 dp from the edge, closer than the content's 20 dp.
         Row(Modifier.fillMaxWidth().offset(x = 12.dp), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = onToggleView) {
-                if (compact) CookIcon(R.drawable.ic_view_cards, "Switch to big cards")
-                else CookIcon(R.drawable.ic_view_grid, "Switch to compact grid")
+            CookIconButton(onClick = onToggleView) {
+                Crossfade(compact, animationSpec = Motion.tween(Motion.Medium), label = "view") { isCompact ->
+                    if (isCompact) CookIcon(R.drawable.ic_view_cards, "Switch to big cards")
+                    else CookIcon(R.drawable.ic_view_grid, "Switch to compact grid")
+                }
             }
-            IconButton(onClick = onCategories) { CookIcon(R.drawable.ic_tag, "Categories") }
-            IconButton(onClick = onSettings) { CookIcon(R.drawable.ic_tune, "Settings") }
+            CookIconButton(onClick = onCategories) { CookIcon(R.drawable.ic_tag, "Categories") }
+            CookIconButton(onClick = onSettings) { CookIcon(R.drawable.ic_tune, "Settings") }
         }
         Text("My recipes", style = MaterialTheme.typography.displaySmall)
     }
@@ -205,6 +425,11 @@ private fun Header(compact: Boolean, onToggleView: () -> Unit, onCategories: () 
 
 @Composable
 private fun SearchField(query: String, onChange: (String) -> Unit) {
+    key(LocalThemeKey.current) { SearchFieldContent(query, onChange) }
+}
+
+@Composable
+private fun SearchFieldContent(query: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
@@ -212,7 +437,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
         placeholder = { Text("Search recipes or ingredients") },
         leadingIcon = { CookIcon(R.drawable.ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingIcon = if (query.isEmpty()) null else {
-            { IconButton(onClick = { onChange("") }) { CookIcon(R.drawable.ic_close, "Clear search") } }
+            { CookIconButton(onClick = { onChange("") }) { CookIcon(R.drawable.ic_close, "Clear search") } }
         },
         singleLine = true,
         shape = MaterialTheme.shapes.small,
@@ -236,60 +461,201 @@ private fun CategoryChips(categories: List<Pair<Long, String>>, selected: Long?,
     }
 }
 
+/**
+ * One filter chip. Selecting it spreads the yellow out from its middle and pops the check mark in;
+ * unselecting shrinks the yellow back into the middle. 44 dp high, 48 dp touch area.
+ */
 @Composable
 private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            )
-        },
-        modifier = Modifier.heightIn(min = 44.dp),
-        leadingIcon = if (selected) {
-            { CookIcon(R.drawable.ic_check, null, size = 18.dp) }
-        } else null,
-        shape = MaterialTheme.shapes.extraSmall,
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = Color.Transparent,
-            labelColor = MaterialTheme.colorScheme.onSurface,
-            selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = MaterialTheme.colorScheme.outline,
-            selectedBorderColor = MaterialTheme.colorScheme.tertiaryContainer,
-            borderWidth = 1.dp,
-            selectedBorderWidth = 1.dp,
-        ),
+    val reduce = LocalReduceMotion.current
+    val press = rememberPress()
+    val honey = MaterialTheme.colorScheme.tertiaryContainer
+    val fill by animateFloatAsState(
+        if (selected) 1f else 0f,
+        Motion.tween(if (selected) Motion.Medium else Motion.Short, Motion.Standard),
+        label = "fill",
     )
+    // Colors follow the selection through one value, and the theme as it is.
+    val on by animateFloatAsState(if (selected) 1f else 0f, Motion.tween(Motion.Short), label = "chip")
+    val border = lerp(MaterialTheme.colorScheme.outline, honey, on)
+    val content = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onTertiaryContainer, on)
+    val shape = MaterialTheme.shapes.extraSmall
+    Row(
+        Modifier
+            .squish(press)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 44.dp)
+            .clip(shape)
+            .drawBehind {
+                if (fill > 0f) drawCircle(honey, radius = fill * hypot(size.width, size.height) / 2f, center = center)
+            }
+            .border(1.dp, border, shape)
+            .selectable(selected = selected, interactionSource = press, indication = ripple(), role = Role.Checkbox, onClick = onClick)
+            .padding(start = 12.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnimatedVisibility(
+            visible = selected,
+            enter = expandHorizontally(Motion.tween(Motion.Short)) + scaleIn(Motion.popOrTween(reduce)),
+            exit = shrinkHorizontally(Motion.tween(Motion.Short)) + fadeOut(Motion.tween(Motion.Short)),
+            label = "check",
+        ) {
+            Row {
+                CookIcon(R.drawable.ic_check, null, tint = content, size = 18.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+        }
+        Text(
+            label,
+            Modifier.padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = content,
+        )
+    }
+}
+
+/**
+ * After a chip is tapped or the view is switched, the cards composed right then arrive one after
+ * another; cards scrolled into view later just show.
+ */
+private class Arrivals {
+    private var startedAt = Long.MIN_VALUE
+    private var next = 0
+
+    fun start() {
+        startedAt = SystemClock.uptimeMillis()
+        next = 0
+    }
+
+    /** The stagger index of a card composed now, or null if it isn't part of an arrival. */
+    fun claim(): Int? =
+        if (startedAt != Long.MIN_VALUE && SystemClock.uptimeMillis() - startedAt <= Motion.Screen) next++ else null
+}
+
+/**
+ * A card's size change between big cards and the grid. The grid lays the card out at its new size
+ * at once (and animateItem moves it); this keeps the old picture size and goes to the new one over
+ * [Motion.Resize], so the card visibly shrinks or grows while it moves.
+ */
+@Stable
+private class CardResize {
+    val pictureSize = IntArray(2)
+    var from: IntSize? = null
+    val progress = mutableFloatStateOf(1f)
+    val active: Boolean get() = from != null && progress.floatValue < 1f
+}
+
+@Composable
+private fun rememberCardResize(compact: Boolean): CardResize {
+    val reduce = LocalReduceMotion.current
+    val resize = remember { CardResize() }
+    remember(compact) {
+        val size = resize.pictureSize
+        resize.from = if (size[0] > 0 && Motion.extras(reduce)) IntSize(size[0], size[1]) else null
+        if (resize.from != null) resize.progress.floatValue = 0f
+    }
+    LaunchedEffect(compact) {
+        if (resize.from != null) {
+            animate(resize.progress.floatValue, 1f, animationSpec = Motion.tween(Motion.Resize, Motion.Standard)) { v, _ ->
+                resize.progress.floatValue = v
+            }
+        }
+    }
+    return resize
 }
 
 /**
  * The whole card is one tap target with a rounded ripple. The text sits a few dp inside the card, so
  * the rounded bottom corners never cut into it (they did when the text went right to the edge).
+ *
+ * Tapping it passes where its loaded picture is, so the recipe screen can grow it from there. While
+ * the view switches, its picture is drawn at the size in between ([resize]) and the text fades out and
+ * back in, so two sizes of text never show at once. A deleted recipe's card shrinks to 90 % and fades.
  */
 @Composable
-private fun RecipeCard(item: RecipeWithDetails, compact: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun RecipeCard(
+    item: RecipeWithDetails,
+    compact: Boolean,
+    resize: CardResize,
+    leaving: Boolean,
+    hidePicture: Boolean,
+    hidden: () -> Boolean,
+    riseDelay: Int?,
+    onClick: (picture: PictureOrigin?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val r = item.recipe
+    val reduce = LocalReduceMotion.current
+    val density = LocalDensity.current
+    var pictureLoaded by remember(r.thumbnailUrl) { mutableStateOf(false) }
+    val pictureSpot = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val pictureShape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
+    val corner = with(density) { (if (compact) 16.dp else 20.dp).toPx() }
+    val cardShape = MaterialTheme.shapes.medium
+
+    val gone = remember { Animatable(0f) }
+    LaunchedEffect(leaving) {
+        if (!leaving) {
+            gone.snapTo(0f)
+        } else if (!Motion.extras(reduce)) {
+            gone.snapTo(1f)
+        } else {
+            delay(Motion.RecipeOpen.toLong()) // first let the picture shrink back from the recipe screen
+            gone.animateTo(1f, Motion.tween(Motion.Dialog, Motion.Exit))
+        }
+    }
+
     Column(
         modifier.fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClick = onClick),
+            .then(if (riseDelay != null) Modifier.riseIn(riseDelay, durationMillis = Motion.Short) else Modifier)
+            .graphicsLayer {
+                val scale = 1f - 0.1f * gone.value
+                scaleX = scale
+                scaleY = scale
+                alpha = if (hidden()) 0f else 1f - gone.value
+                // Clip like Modifier.clip, except while resizing: then the picture may be bigger than the card.
+                shape = cardShape
+                clip = !resize.active
+            }
+            .clickable(role = Role.Button) {
+                val spot = pictureSpot[0]?.takeIf { it.isAttached }
+                val url = r.thumbnailUrl
+                onClick(if (pictureLoaded && url != null && spot != null) PictureOrigin(url, spot.boundsInRoot(), corner) else null)
+            },
     ) {
         RecipePicture(
             url = r.thumbnailUrl,
             title = r.title,
-            modifier = Modifier.fillMaxWidth().height(if (compact) 118.dp else 188.dp),
-            shape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth()
+                .height(if (compact) 118.dp else 188.dp)
+                .onSizeChanged {
+                    resize.pictureSize[0] = it.width
+                    resize.pictureSize[1] = it.height
+                }
+                .onPlaced { pictureSpot[0] = it }
+                // Lay the picture out at the size in between (same crop rules, so it never stretches),
+                // while the card keeps its new size in the grid.
+                .layout { measurable, constraints ->
+                    val from = resize.from
+                    val t = resize.progress.floatValue
+                    val w = constraints.maxWidth
+                    val h = constraints.maxHeight
+                    val (pw, ph) = if (from != null && t < 1f) {
+                        lerpInt(from.width, w, t) to lerpInt(from.height, h, t)
+                    } else w to h
+                    val placeable = measurable.measure(Constraints.fixed(pw.coerceAtLeast(1), ph.coerceAtLeast(1)))
+                    layout(w, h) { placeable.place(0, 0) }
+                }
+                .graphicsLayer { alpha = if (hidePicture) 0f else 1f },
+            shape = pictureShape,
+            onLoaded = { pictureLoaded = true },
         )
-        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = if (compact) 8.dp else 10.dp, bottom = 10.dp)) {
+        Column(
+            Modifier
+                .graphicsLayer { alpha = if (resize.from != null) Motion.resizeTextAlpha(resize.progress.floatValue) else 1f }
+                .padding(start = 6.dp, end = 6.dp, top = if (compact) 8.dp else 10.dp, bottom = 10.dp),
+        ) {
             Text(
                 r.title,
                 style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
@@ -306,6 +672,9 @@ private fun RecipeCard(item: RecipeWithDetails, compact: Boolean, onClick: () ->
     }
 }
 
+private fun lerpInt(from: Int, to: Int, t: Float): Int = (from + (to - from) * t).roundToInt()
+
+/** Empty library: the icon circle pops in, the text and the button rise in after it. */
 @Composable
 private fun EmptyLibrary(onAdd: () -> Unit) {
     Column(
@@ -314,19 +683,29 @@ private fun EmptyLibrary(onAdd: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(88.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            Modifier.popIn().size(88.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             CookIcon(R.drawable.ic_book, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, size = 40.dp)
         }
-        Text("No recipes yet", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(
+            "No recipes yet",
+            Modifier.riseIn(Motion.Short),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+        )
         Text(
             "Share a cooking video from Instagram, TikTok or YouTube to CookinStash, or paste a link.",
+            Modifier.riseIn(Motion.Short + Motion.StaggerMillis),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        MainButton("Add your first recipe", onClick = onAdd, modifier = Modifier.padding(top = 10.dp))
+        MainButton(
+            "Add your first recipe",
+            onClick = onAdd,
+            modifier = Modifier.padding(top = 10.dp).riseIn(Motion.Short + 2 * Motion.StaggerMillis),
+        )
     }
 }
 

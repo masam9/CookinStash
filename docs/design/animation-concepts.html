@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CookinStash animation concepts</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#FBF3E1;--surface:#FFFBF0;--field:#F2E8D0;--ink:#23201A;--muted:#5C5547;--line:#E0D3B6;--edge:#857B66;--primary:#1E5E46;--onPrimary:#fff;--cont:#D6EBDF;--onCont:#0F3B2B;--honey:#F5B83D;--onHoney:#2B1D00;--err:#FCE4DC;--onErr:#7A1E0E;--ph1:#EADFC3;--ph2:#D9E3D2;--ph3:#F3DDB0;--page:#EFE6D0}
+body.dark{--bg:#15140F;--surface:#201E17;--field:#2B281F;--ink:#F1EBDC;--muted:#B7AF9C;--line:#3A3629;--edge:#8A8272;--primary:#8FD3B4;--onPrimary:#0B3324;--cont:#1E5E46;--onCont:#D6EBDF;--err:#4A1B12;--onErr:#FFD9CF;--ph1:#2E2B21;--ph2:#27352C;--ph3:#3D3522;--page:#0C0B08}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font-family:Roboto,system-ui,sans-serif;font-size:16px;line-height:1.5}
+.wrap{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1,h2,.serif{font-family:Fraunces,Georgia,serif;font-weight:600}
+h1{font-size:30px;line-height:36px;margin:0 0 6px}
+.lead{margin:0 0 14px;color:var(--muted)}
+.top{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.btn{min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--edge);background:transparent;color:var(--ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.btn[aria-pressed=true]{background:var(--primary);color:var(--onPrimary);border-color:var(--primary)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:20px}
+.demo{background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.demo h2{font-size:21px;line-height:26px;margin:0}
+.when{margin:0;font-size:14px;color:var(--muted)}
+.tabs{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--field)}
+.tabs button{flex:1;height:44px;border:0;border-radius:10px;background:transparent;color:var(--muted);font:inherit;font-size:15px;font-weight:500;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.phone{align-self:center;width:280px;height:340px;border-radius:22px;border:2px solid var(--edge);overflow:hidden;position:relative;background:var(--bg);cursor:pointer;padding:0;color:inherit;font:inherit;text-align:left;display:block}
+.stage{position:absolute;inset:0;overflow:hidden}
+.replay{align-self:center}
+.note{margin:0;font-size:14px;line-height:20px;display:none}
+.note b{font-weight:700}
+.demo[data-v=smooth] .note.smooth,.demo[data-v=creative] .note.creative{display:block}
+.risk{color:var(--muted)}
+.pad{padding:14px}
+.ph{background:var(--ph1);border-radius:14px}
+.t{font-family:Fraunces,Georgia,serif;font-weight:600}
+.m{font-size:12px;color:var(--muted)}
+.row{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--line);font-size:14px;position:relative}
+.box{width:20px;height:20px;border-radius:5px;border:2px solid var(--edge);flex:none;display:flex;align-items:center;justify-content:center}
+.box.on{background:var(--primary);border-color:var(--primary)}
+.box svg{width:14px;height:14px}
+.box path{stroke:var(--onPrimary);stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24}
+.box.on path{stroke-dashoffset:0}
+.grow{flex:1;position:relative}
+.done{color:var(--muted);text-decoration:line-through}
+.seg{display:flex;padding:3px;border-radius:12px;background:var(--field);position:relative;font-size:13px;font-weight:700}
+.seg span{flex:1;height:34px;display:flex;align-items:center;justify-content:center;position:relative;z-index:1}
+.seg i{position:absolute;top:3px;left:3px;width:calc(50% - 3px);height:34px;border-radius:9px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.num{width:24px;height:24px;border-radius:12px;background:var(--cont);color:var(--onCont);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.chip{height:38px;padding:0 14px;border-radius:12px;border:1px solid var(--edge);display:inline-flex;align-items:center;gap:0;font-size:13px;font-weight:500;position:relative;overflow:hidden}
+.chip b{position:relative;z-index:1;font-weight:inherit;display:inline-flex;align-items:center}
+.chip svg{width:0;height:16px;overflow:hidden;stroke:var(--onHoney);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.chip.sel{background:var(--honey);border-color:var(--honey);color:var(--onHoney);font-weight:700}
+.chip.sel svg{width:16px;margin-right:5px}
+.fieldbox{height:40px;border-radius:12px;border:1px solid var(--edge);background:var(--surface);display:flex;align-items:center;padding:0 12px;font-size:12px;color:var(--muted);overflow:hidden;white-space:nowrap}
+.pbtn{height:40px;border-radius:20px;background:var(--primary);color:var(--onPrimary);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.errc{border-radius:14px;background:var(--err);color:var(--onErr);padding:12px;font-size:13px;line-height:18px;font-weight:500;display:flex;gap:8px}
+.errc svg{width:20px;height:20px;flex:none;stroke:var(--onErr);fill:none;stroke-width:2;stroke-linecap:round}
+.rb{width:36px;height:36px;border-radius:18px;background:var(--cont);color:var(--onCont);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700}
+.roll{display:inline-block;position:relative;height:20px;overflow:hidden;vertical-align:bottom}
+.roll span{display:block;height:20px;line-height:20px;text-align:right}
+.abs{position:absolute}
+
+/* ---------- 1 open recipe ---------- */
+#d1 .home{position:absolute;inset:0;padding:14px}
+#d1 .hero{position:absolute;background:var(--ph3);top:0;left:0;width:280px;height:150px;border-radius:0;opacity:0}
+#d1 .sheet{position:absolute;left:0;right:0;top:132px;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;padding:16px 14px;opacity:0}
+#d1 .card1{height:110px;background:var(--ph3)}
+.run.v-smooth#s1 .home{animation:fadeOut .15s ease-out both}
+.run.v-smooth#s1 .hero,.run.v-smooth#s1 .sheet{animation:riseIn .3s cubic-bezier(.2,0,0,1) .1s both}
+.run.v-creative#s1 .home{animation:fadeOut .25s ease-out .1s both}
+.run.v-creative#s1 .hero{animation:heroGrow .45s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s1 .sheet{animation:sheetUp .4s cubic-bezier(.2,0,0,1) .2s both}
+@keyframes fadeOut{to{opacity:0}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes riseIn{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+@keyframes heroGrow{from{opacity:1;top:62px;left:14px;width:252px;height:110px;border-radius:14px}to{opacity:1;top:0;left:0;width:280px;height:150px;border-radius:0}}
+@keyframes sheetUp{from{opacity:1;transform:translateY(100%)}to{opacity:1;transform:none}}
+
+/* ---------- 2 check ingredient ---------- */
+#s2 .target .strike{position:absolute;left:0;top:50%;height:1.5px;width:100%;background:var(--muted);transform:scaleX(0);transform-origin:left}
+#s2 .target .sweep{position:absolute;inset:4px -4px;border-radius:8px;background:var(--honey);opacity:0;transform:scaleX(0);transform-origin:left}
+.run#s2 .target .box{animation:boxOn .15s ease-out both}
+.run#s2 .target .box path{animation:draw .2s ease-out .1s both}
+.run#s2 .target .strike{animation:scaleX .25s ease-out .15s both}
+.run#s2 .target .txt{animation:toMuted .25s ease-out .15s both}
+.run.v-creative#s2 .target .box{animation:boxOn .15s ease-out both,pop .4s cubic-bezier(.3,1.6,.5,1) both}
+.run.v-creative#s2 .target .sweep{animation:sweep .55s ease-out both}
+@keyframes boxOn{to{background:var(--primary);border-color:var(--primary)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes scaleX{to{transform:scaleX(1)}}
+@keyframes toMuted{to{color:var(--muted)}}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
+@keyframes sweep{0%{opacity:.5;transform:scaleX(0)}60%{opacity:.5;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}}
+
+/* ---------- 3 tabs ---------- */
+#s3 .panel{position:absolute;left:14px;right:14px;top:66px}
+#s3 .p2{opacity:0}
+#s3 .st{display:flex;gap:10px;font-size:13px;line-height:18px;margin-bottom:12px}
+.run#s3 .seg i{animation:thumb .25s cubic-bezier(.2,0,0,1) both}
+.run.v-smooth#s3 .p1{animation:fadeOut .1s ease-out both}
+.run.v-smooth#s3 .p2{animation:fadeIn .2s ease-out .1s both}
+.run.v-creative#s3 .seg i{animation:thumbStretch .35s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s3 .p1{animation:outLeft .25s ease-in both}
+.run.v-creative#s3 .p2{opacity:1}
+.run.v-creative#s3 .p2 .st{animation:inRight .35s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s3 .p2 .st:nth-child(1){animation-delay:.12s}
+.run.v-creative#s3 .p2 .st:nth-child(2){animation-delay:.18s}
+.run.v-creative#s3 .p2 .st:nth-child(3){animation-delay:.24s}
+@keyframes thumb{to{transform:translateX(100%)}}
+@keyframes thumbStretch{0%{transform:translateX(0) scaleX(1)}50%{transform:translateX(50%) scaleX(1.25)}100%{transform:translateX(100%) scaleX(1)}}
+@keyframes outLeft{to{opacity:0;transform:translateX(-40px)}}
+@keyframes inRight{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
+
+/* ---------- 4 loading ---------- */
+#s4 .loader{height:84px;display:flex;align-items:center;justify-content:center;position:relative}
+#s4 .ring,#s4 .egg{position:absolute}
+#s4 .egg{display:none;width:76px;height:66px}
+.v-creative#s4 .egg{display:block}.v-creative#s4 .ring{display:none}
+#s4 .ring{width:52px;height:52px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--primary)}
+#s4 .white{position:absolute;inset:0;background:#FFFDF6;border:2px solid var(--line);border-radius:58% 42% 50% 50%/52% 56% 44% 48%;transform:scale(.45)}
+#s4 .yolk{position:absolute;left:24px;top:19px;width:28px;height:28px;border-radius:50%;background:var(--honey);transform:scale(.6)}
+#s4 .stg{display:flex;align-items:center;gap:10px;min-height:38px;font-size:13px;color:var(--muted)}
+#s4 .mk{width:20px;height:20px;border-radius:10px;border:2px solid var(--edge);flex:none;display:flex;align-items:center;justify-content:center}
+#s4 .mk svg{width:12px;height:12px}
+#s4 .mk path{stroke:var(--onPrimary);stroke-width:3.2;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24}
+.run#s4 .ring{animation:spin .9s linear infinite}
+.run#s4 .stg:nth-child(1) .mk{animation:boxOn .2s ease-out .8s both}
+.run#s4 .stg:nth-child(2) .mk{animation:boxOn .2s ease-out 2s both}
+.run#s4 .stg:nth-child(3) .mk{animation:boxOn .2s ease-out 3.2s both}
+.run#s4 .stg:nth-child(1) path{animation:draw .2s ease-out .9s both}
+.run#s4 .stg:nth-child(2) path{animation:draw .2s ease-out 2.1s both}
+.run#s4 .stg:nth-child(3) path{animation:draw .2s ease-out 3.3s both}
+.run#s4 .stg:nth-child(1){animation:toInk .2s .8s both}
+.run#s4 .stg:nth-child(2){animation:toInk .2s 2s both}
+.run#s4 .stg:nth-child(3){animation:toInk .2s 3.2s both}
+.run.v-creative#s4 .stg:nth-child(1) .mk{animation:boxOn .2s ease-out .8s both,pop .4s cubic-bezier(.3,1.6,.5,1) .8s both}
+.run.v-creative#s4 .stg:nth-child(2) .mk{animation:boxOn .2s ease-out 2s both,pop .4s cubic-bezier(.3,1.6,.5,1) 2s both}
+.run.v-creative#s4 .stg:nth-child(3) .mk{animation:boxOn .2s ease-out 3.2s both,pop .4s cubic-bezier(.3,1.6,.5,1) 3.2s both}
+.run.v-creative#s4 .white{animation:eggGrow 3.4s cubic-bezier(.3,0,.2,1) both,wobble 1.6s ease-in-out infinite}
+.run.v-creative#s4 .yolk{animation:yolk 3.4s cubic-bezier(.3,0,.2,1) both}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes toInk{to{color:var(--ink)}}
+@keyframes eggGrow{0%{transform:scale(.45)}25%{transform:scale(.65)}60%{transform:scale(.85)}100%{transform:scale(1)}}
+@keyframes wobble{0%,100%{border-radius:58% 42% 50% 50%/52% 56% 44% 48%}50%{border-radius:46% 54% 44% 56%/56% 46% 54% 44%}}
+@keyframes yolk{0%{transform:scale(.6)}25%{transform:scale(.75)}60%{transform:scale(.9)}100%{transform:scale(1)}}
+
+/* ---------- 5 chip ---------- */
+#s5 .c2 em{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px;border-radius:50%;background:var(--honey);transform:scale(0)}
+.run#s5 .c1{animation:chipOff .2s ease-out both}
+.run#s5 .c1 svg{animation:chkOut .2s ease-out both}
+.run.v-smooth#s5 .c2{animation:chipOn .2s ease-out both}
+.run#s5 .c2 svg{animation:chkIn .2s ease-out .05s both}
+.run.v-creative#s5 .c2{animation:chipOnTxt .3s ease-out both}
+.run.v-creative#s5 .c2 em{animation:ripple .35s ease-out both}
+.run.v-creative#s5 .c2 svg{animation:chkIn .2s ease-out .1s both,pop .4s cubic-bezier(.3,1.6,.5,1) .15s both}
+.run#s5 .list2{animation:fadeIn .2s ease-out .15s both}
+.run#s5 .list1{animation:fadeOut .12s ease-out both}
+.run.v-creative#s5 .list2 .ph{animation:riseIn .3s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s5 .list2 .ph:nth-child(1){animation-delay:.15s}.run.v-creative#s5 .list2 .ph:nth-child(2){animation-delay:.21s}
+@keyframes chipOff{to{background:transparent;border-color:var(--edge);color:var(--ink);font-weight:500}}
+@keyframes chipOn{to{background:var(--honey);border-color:var(--honey);color:var(--onHoney);font-weight:700}}
+@keyframes chipOnTxt{to{border-color:var(--honey);color:var(--onHoney);font-weight:700}}
+@keyframes chkOut{to{width:0;margin-right:0}}
+@keyframes chkIn{to{width:16px;margin-right:5px}}
+@keyframes ripple{to{transform:scale(1)}}
+
+/* ---------- 6 error ---------- */
+#s6 .errc{opacity:0}
+.run.v-smooth#s6 .errc{animation:dropIn .25s cubic-bezier(.2,0,0,1) both}
+.run.v-smooth#s6 .below{animation:pushDown .25s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s6 .errc{animation:dropIn .2s cubic-bezier(.2,0,0,1) both,shake .4s ease-in-out .2s}
+.run.v-creative#s6 .errc svg{animation:pop .5s cubic-bezier(.3,1.6,.5,1) .25s both}
+.run.v-creative#s6 .below{animation:pushDown .2s cubic-bezier(.2,0,0,1) both}
+#s6 .below{transform:translateY(-78px)}
+@keyframes dropIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+@keyframes pushDown{to{transform:none}}
+@keyframes shake{0%,100%{translate:0}20%{translate:-6px}40%{translate:6px}60%{translate:-4px}80%{translate:4px}}
+
+/* ---------- 7 servings ---------- */
+#s7 .roll.n{width:12px}#s7 .roll.q{width:60px}
+#s7 .roll span:nth-child(2){position:absolute;top:0;right:0;opacity:0}
+.run.v-smooth#s7 .roll span:nth-child(1){animation:fadeOut .12s ease-out both}
+.run.v-smooth#s7 .roll span:nth-child(2){animation:fadeIn .15s ease-out .1s both}
+.run.v-creative#s7 .roll span:nth-child(1){animation:rollOut .3s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s7 .roll span:nth-child(2){animation:rollIn .3s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s7 .row:nth-child(2) .roll span{animation-delay:.05s}
+.run.v-creative#s7 .row:nth-child(3) .roll span{animation-delay:.1s}
+.run.v-creative#s7 .row:nth-child(4) .roll span{animation-delay:.15s}
+.run#s7 .plus{animation:press .2s ease-out both}
+@keyframes rollOut{to{opacity:0;transform:translateY(-100%)}}
+@keyframes rollIn{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}
+@keyframes press{50%{transform:scale(.88)}}
+
+/* ---------- 8 grid toggle ---------- */
+#s8 .gc{position:absolute;border-radius:14px}
+#s8 .big{inset:56px 14px 0}#s8 .small{inset:56px 14px 0;opacity:0}
+#s8 .a{left:14px;top:56px;width:252px;height:120px;background:var(--ph1)}
+#s8 .b{left:14px;top:190px;width:252px;height:120px;background:var(--ph2)}
+#s8 .c{left:14px;top:166px;width:119px;height:86px;background:var(--ph3);opacity:0}
+#s8 .d{left:147px;top:166px;width:119px;height:86px;background:var(--ph1);opacity:0}
+.run.v-smooth#s8 .a{animation:fadeOut .12s ease-out both,toA 0s .12s both,fadeIn .2s ease-out .13s forwards}
+.run.v-smooth#s8 .b{animation:fadeOut .12s ease-out both,toB 0s .12s both,fadeIn .2s ease-out .13s forwards}
+.run.v-smooth#s8 .c,.run.v-smooth#s8 .d{animation:fadeIn .2s ease-out .13s both}
+.run.v-creative#s8 .a{animation:toA .4s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s8 .b{animation:toB .4s cubic-bezier(.2,0,0,1) both}
+.run.v-creative#s8 .c{animation:riseIn .3s cubic-bezier(.2,0,0,1) .2s both}
+.run.v-creative#s8 .d{animation:riseIn .3s cubic-bezier(.2,0,0,1) .26s both}
+@keyframes toA{to{left:14px;top:56px;width:119px;height:86px}}
+@keyframes toB{to{left:147px;top:56px;width:119px;height:86px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Animation concepts</h1>
+<p class="lead">Eight moments in the app, each in a smooth and a creative version. Tap a phone to play it again. Nothing here is built yet.</p>
+<div class="top">
+<button class="btn" id="allS">All smooth</button>
+<button class="btn" id="allC">All creative</button>
+<button class="btn" id="slow" aria-pressed="false">Slow motion</button>
+<button class="btn" id="dark" aria-pressed="false">Dark mode</button>
+</div>
+<div class="grid" id="grid"></div>
+</div>
+
+<script>
+const CHK='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const row=(n,q,cls='',on=false)=>`<div class="row ${cls}"><span class="box${on?' on':''}">${CHK}</span><span class="grow"><i class="sweep"></i><span class="txt${on?' done':''}" style="position:relative">${n}<i class="strike"></i></span></span><b>${q}</b></div>`;
+const DEMOS=[
+{id:1,title:'Opening a recipe',when:'You tap a recipe card on Home.',
+html:`<div id="d1"><div class="home"><div class="t" style="font-size:22px;margin-bottom:10px">My recipes</div><div class="ph card1"></div><div class="t" style="font-size:15px;margin-top:6px">Lemon herb chicken</div><div class="m">40 min · YouTube</div><div class="ph" style="height:80px;margin-top:10px;background:var(--ph2)"></div></div><div class="hero"></div><div class="sheet"><div class="t" style="font-size:20px">Lemon herb chicken</div><div class="m" style="margin:2px 0 10px">Prep 10 min · Cook 30 min</div><div class="seg"><i></i><span>Ingredients</span><span style="color:var(--muted)">Steps</span></div>${row('chicken thighs','600 g')}${row('lemon','1')}</div></div>`,
+smooth:'<b>Fade and rise, 300 ms.</b> Home fades out, the recipe fades in and rises a little. The standard Android pattern, cheap to build. <span class="risk">Drawback: it does not show where the recipe came from.</span>',
+creative:'<b>The picture grows into the header, 450 ms.</b> The card\'s picture expands to become the recipe\'s big picture, then the sheet slides up over it. Going back reverses it. <span class="risk">Drawback: the hardest one to build, and it looks broken if the picture is still loading.</span>'},
+{id:2,title:'Checking off an ingredient',when:'You tap an ingredient while cooking.',
+html:`<div class="pad">${row('spaghetti','400 g','',true)}${row('garlic cloves','4','target')}${row('cooking cream','200 ml')}${row('parmesan','50 g')}</div>`,
+smooth:'<b>Tick draws, line strikes through, 300 ms.</b> The box fills, the check mark is drawn, the line runs across the text. <span class="risk">Drawback: none really. This is the safe default.</span>',
+creative:'<b>Box pops and a yellow highlight sweeps across, 550 ms.</b> Same as smooth, plus a small bounce and a honey-colored flash over the row. <span class="risk">Drawback: you do this 8 to 15 times per recipe. The flash may get tiring by the tenth time.</span>'},
+{id:3,title:'Ingredients ↔ Steps',when:'You switch the tab on a recipe.',
+html:`<div class="pad"><div class="seg"><i></i><span>Ingredients (8)</span><span>Steps (5)</span></div></div><div class="panel p1">${row('spaghetti','400 g')}${row('garlic cloves','4')}${row('cooking cream','200 ml')}</div><div class="panel p2"><div class="st"><span class="num">1</span><span>Boil the spaghetti in salted water until al dente.</span></div><div class="st"><span class="num">2</span><span>Melt the butter and fry the garlic until golden.</span></div><div class="st"><span class="num">3</span><span>Pour in the cream and let it simmer.</span></div></div>`,
+smooth:'<b>Thumb slides, content crossfades, 250 ms.</b> <span class="risk">Drawback: plain, but never in the way.</span>',
+creative:'<b>Thumb stretches, content slides sideways, steps arrive one after another, 450 ms.</b> The direction matches the tab you tapped, so it also works as a swipe gesture later. <span class="risk">Drawback: the staggered steps delay reading by about 0.2 s every time.</span>'},
+{id:4,title:'Waiting for Gemini',when:'The app reads a video. This takes 10 to 60 seconds.',
+html:`<div class="pad"><div class="loader"><div class="ring"></div><div class="egg"><div class="white"></div><div class="yolk"></div></div></div><div class="t" style="font-size:18px;text-align:center;margin-bottom:8px">Reading your recipe</div><div><div class="stg"><span class="mk">${CHK}</span>Got the video</div><div class="stg"><span class="mk">${CHK}</span>Gemini is watching it</div><div class="stg"><span class="mk">${CHK}</span>Writing down ingredients and steps</div></div></div>`,
+smooth:'<b>Spinning ring, stages tick off.</b> Each stage gets its check mark when it is really done. <span class="risk">Drawback: looks like every other loading screen.</span>',
+creative:'<b>The egg from the app icon fries.</b> The egg white spreads and wobbles, the yolk grows with each finished stage. It ties the wait to the brand. <span class="risk">Drawback: the egg must never look "done" while the app is still waiting, so its size has to follow the real stages. Needs a still version for people who turned animations off.</span>'},
+{id:5,title:'Choosing a category',when:'You tap a category chip on Home.',
+html:`<div class="pad"><div style="display:flex;gap:8px;margin-bottom:14px"><span class="chip sel c1"><b><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All</b></span><span class="chip c2"><em></em><b><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Dinner</b></span><span class="chip">Quick</span></div><div style="position:relative"><div class="list1"><div class="ph" style="height:90px"></div><div class="ph" style="height:90px;margin-top:10px;background:var(--ph2)"></div></div><div class="list2" style="position:absolute;inset:0;opacity:0"><div class="ph" style="height:90px;background:var(--ph3)"></div><div class="ph" style="height:90px;margin-top:10px"></div></div></div></div>`,
+smooth:'<b>Color fades, check slides in, list crossfades, 200 ms.</b> <span class="risk">Drawback: none. Fast and quiet.</span>',
+creative:'<b>Yellow spreads out from the middle of the chip, check pops, cards rise in one by one, 400 ms.</b> <span class="risk">Drawback: the rising cards make filtering feel slower when you tap through several categories quickly.</span>'},
+{id:6,title:'Something went wrong',when:'Gemini is busy, or the link could not be read.',
+html:`<div class="pad" style="display:flex;flex-direction:column;gap:10px"><div class="fieldbox">https://www.tiktok.com/@cook/video/7301</div><div class="pbtn">Get recipe</div><div class="errc"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v5M12 16.2v.1"/></svg><span>Google's AI is busy right now. Try again in a minute.</span></div><div class="below m" style="font-weight:700">Other ways to add</div></div>`,
+smooth:'<b>Card drops in and pushes the rest down, 250 ms.</b> <span class="risk">Drawback: easy to miss if you were looking away.</span>',
+creative:'<b>Card drops in, then shakes once, the icon pulses, 600 ms.</b> A shake is the common "that did not work" signal. <span class="risk">Drawback: a shake can feel like the app is blaming you, and here the fault is usually Google\'s. I would keep the shake for wrong input only.</span>'},
+{id:7,title:'Changing servings',when:'You tap plus or minus on a recipe.',
+html:`<div class="pad"><div class="row" style="border:0;gap:12px;margin-bottom:4px"><span class="rb">−</span><b><span class="roll n"><span>4</span><span>6</span></span> servings</b><span class="rb plus">+</span></div>${['spaghetti|400 g|600 g','cooking cream|200 ml|300 ml','parmesan|50 g|75 g'].map(s=>{const[a,b,c]=s.split('|');return`<div class="row"><span class="grow">${a}</span><b class="roll q"><span>${b}</span><span>${c}</span></b></div>`}).join('')}</div>`,
+smooth:'<b>Numbers crossfade, 200 ms.</b> <span class="risk">Drawback: it is hard to see which amounts changed.</span>',
+creative:'<b>Numbers roll like a counter, top to bottom, 300 ms.</b> Up when you add servings, down when you remove them. It shows that every amount was recalculated. <span class="risk">Drawback: with 15 ingredients the wave must stay short, or it feels like a slot machine.</span>'},
+{id:8,title:'Big cards ↔ compact grid',when:'You tap the view toggle on Home.',
+html:`<div class="pad"><div class="t" style="font-size:22px">My recipes</div></div><div class="gc a"></div><div class="gc b"></div><div class="gc c"></div><div class="gc d"></div>`,
+smooth:'<b>Crossfade between the two layouts, 300 ms.</b> <span class="risk">Drawback: you lose track of which recipe went where.</span>',
+creative:'<b>Each card shrinks and moves to its new place, 400 ms.</b> You can follow every recipe with your eyes. Compose can do this with its built-in item placement animation. <span class="risk">Drawback: with many recipes on screen, lots of things move at once.</span>'}
+];
+const grid=document.getElementById('grid');
+DEMOS.forEach(d=>{
+ const s=document.createElement('section');s.className='demo';s.dataset.v='smooth';
+ s.innerHTML=`<h2>${d.id} · ${d.title}</h2><p class="when">${d.when}</p>
+ <div class="tabs"><button data-v="smooth" aria-pressed="true">Smooth</button><button data-v="creative" aria-pressed="false">Creative</button></div>
+ <button class="phone" aria-label="Play ${d.title} again"><div class="stage v-smooth" id="s${d.id}">${d.html}</div></button>
+ <button class="btn replay">Play again</button>
+ <p class="note smooth">${d.smooth}</p><p class="note creative">${d.creative}</p>`;
+ grid.appendChild(s);
+});
+let rate=1;
+function applyRate(st){st.getAnimations({subtree:true}).forEach(a=>a.playbackRate=rate)}
+function play(sec){const st=sec.querySelector('.stage');st.classList.remove('run');void st.offsetWidth;st.classList.add('run');applyRate(st)}
+function setV(sec,v){sec.dataset.v=v;const st=sec.querySelector('.stage');st.classList.remove('run','v-smooth','v-creative');st.classList.add('v-'+v);sec.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));play(sec)}
+document.querySelectorAll('.demo').forEach(sec=>{
+ sec.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>setV(sec,b.dataset.v)));
+ sec.querySelector('.phone').addEventListener('click',()=>play(sec));
+ sec.querySelector('.replay').addEventListener('click',()=>play(sec));
+});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){play(e.target);io.unobserve(e.target)}}),{threshold:.6});
+document.querySelectorAll('.demo').forEach(s=>io.observe(s));
+document.getElementById('allS').onclick=()=>document.querySelectorAll('.demo').forEach(s=>setV(s,'smooth'));
+document.getElementById('allC').onclick=()=>document.querySelectorAll('.demo').forEach(s=>setV(s,'creative'));
+document.getElementById('slow').onclick=e=>{rate=rate===1?.25:1;e.target.setAttribute('aria-pressed',rate!==1);document.querySelectorAll('.demo').forEach(play)};
+document.getElementById('dark').onclick=e=>{const on=document.body.classList.toggle('dark');e.target.setAttribute('aria-pressed',on)};
+if(matchMedia('(prefers-color-scheme: dark)').matches){document.body.classList.add('dark');document.getElementById('dark').setAttribute('aria-pressed','true')}
+</script>
+</body>
+</html>
