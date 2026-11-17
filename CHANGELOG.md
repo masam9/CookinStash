@@ -6,14 +6,19 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 ## [0.7.0] - 2026-11-17
 
 ### Added
-- Animations across the whole app: recipes open from their picture, numbers roll when you change servings, and cards move into place when you switch the view (#26)
+- Animations across the app: recipes open from their picture, screens slide in and out, and numbers roll when you change servings (#26)
 - A fried egg from the app icon now shows how far the app is while it reads a video
-- Changing the color or the mode in Settings spreads the new colors out from where you tapped
 
 ### Changed
+- Changing the color or the mode in Settings now fades smoothly to the new colors
+- Filtering by category and switching between big cards and the grid fade smoothly to the new list
 - Checking off ingredients is smoother, and errors slide in calmly instead of popping up
-- The "Add recipe" button gets smaller while you scroll, so it covers less of your recipes
+- The "Add recipe" button gets smaller while you scroll down, so it covers less of your recipes
 - If you've turned off animations on your phone, CookinStash follows that setting
+
+### Fixed
+- Home: the search field and the categories no longer scroll under the clock and status icons
+- Recipe: the page can be scrolled up over the whole picture and stays where you leave it
 
 **Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.6.0...v0.7.0
 
