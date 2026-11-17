@@ -1,11 +1,18 @@
 package com.sabri.recipes.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
@@ -41,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -108,12 +116,12 @@ fun rememberPress(): MutableInteractionSource = remember { MutableInteractionSou
 
 // ── Arriving ──────────────────────────────────────────────────────────────────────────────────────
 
-/** Rises [distance] into place while fading in, [delayMillis] after it first appears. */
+/** Rises [distance] into place while fading in over [durationMillis], [delayMillis] after it first appears. */
 @Composable
-fun Modifier.riseIn(delayMillis: Int = 0, distance: Dp = 24.dp): Modifier {
+fun Modifier.riseIn(delayMillis: Int = 0, distance: Dp = 24.dp, durationMillis: Int = Motion.Medium): Modifier {
     if (!Motion.extras(LocalReduceMotion.current)) return this
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { progress.animateTo(1f, Motion.tween(Motion.Medium, Motion.Enter, delayMillis)) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, Motion.tween(durationMillis, Motion.Enter, delayMillis)) }
     return graphicsLayer {
         alpha = progress.value
         translationY = (1f - progress.value) * distance.toPx()
@@ -326,37 +334,92 @@ fun CookTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
     }
 }
 
-// ── Crossfading a whole list ──────────────────────────────────────────────────────────────────────
+// ── Switching content sideways ────────────────────────────────────────────────────────────────────
 
 /**
- * Lets a list crossfade to new content (docs/design/MOTION.md: simple motion for whole-list
- * changes). [capture] takes a picture of what's drawn right now; after the change, [fadeOut] draws
- * that picture on top of the new content while it fades away. Attach with [crossfadeSource].
+ * One motion for switching what a part of a screen shows: Ingredients ↔ Steps on the recipe screen
+ * and the recipe list when a category chip is tapped. The old content slides out the other way and
+ * is gone after [Motion.Fade]; only then the new content slides in from [ShiftDp] on the side of the
+ * tapped tab or chip and fades in. So the two are never blended. Items in the new content can arrive
+ * one after another ([item], [enter] with a delay).
+ */
+object ContentSwitch {
+    const val ShiftDp = 40
+    const val OutSlideMillis = Motion.Short
+    const val OutFadeMillis = Motion.Fade
+    const val InDelayMillis = Motion.Fade
+    const val InMillis = Motion.Dialog
+
+    /** The new content, coming in from the side of [direction] (1 = from the right). */
+    fun enter(direction: Int, shiftPx: Int, delayMillis: Int = 0): EnterTransition =
+        slideInHorizontally(Motion.tween(InMillis, Motion.Enter, InDelayMillis + delayMillis)) { direction * shiftPx } +
+            fadeIn(Motion.tween(InMillis, Motion.Enter, InDelayMillis + delayMillis))
+
+    /** The old content, leaving toward the other side. */
+    fun exit(direction: Int, shiftPx: Int): ExitTransition =
+        slideOutHorizontally(Motion.tween(OutSlideMillis, Motion.Exit)) { -direction * shiftPx } +
+            fadeOut(Motion.tween(OutFadeMillis, Motion.Exit))
+
+    /** Both together, for an AnimatedContent. The height just changes, so the page never moves by itself. */
+    fun transform(direction: Int, shiftPx: Int): ContentTransform =
+        enter(direction, shiftPx) togetherWith exit(direction, shiftPx) using SizeTransform(clip = false) { _, _ -> snap() }
+
+    /** One staggered item inside the new content (on top of [enter]), [delayMillis] later than the first. */
+    fun item(shiftPx: Int, delayMillis: Int): EnterTransition =
+        slideInHorizontally(Motion.tween(Motion.Short, Motion.Enter, InDelayMillis + delayMillis)) { shiftPx } +
+            fadeIn(Motion.tween(Motion.Short, delayMillis = InDelayMillis + delayMillis))
+
+    /** Where the old content is [elapsedMillis] into its exit: x offset (px) and alpha, as in [exit]. */
+    fun exitAt(elapsedMillis: Float, direction: Int, shiftPx: Int): Pair<Float, Float> {
+        val slide = Motion.Exit.transform((elapsedMillis / OutSlideMillis).coerceIn(0f, 1f))
+        val fade = Motion.Exit.transform((elapsedMillis / OutFadeMillis).coerceIn(0f, 1f))
+        return -direction * shiftPx * slide to 1f - fade
+    }
+}
+
+/**
+ * A picture of a list, for sliding its old content out after the list has already changed (a lazy
+ * list can't keep its old items). [capture] takes the picture; [slideOut] moves it out exactly like
+ * [ContentSwitch.exit]. Attach with [crossfadeSource].
  */
 @Stable
 class ListCrossfade internal constructor(internal val layer: GraphicsLayer) {
     internal var image by mutableStateOf<ImageBitmap?>(null)
     internal var clipTop by mutableFloatStateOf(0f)
-    internal val alpha = Animatable(0f)
+    internal var offsetX by mutableFloatStateOf(0f)
+    internal var alpha by mutableFloatStateOf(1f)
 
-    /** Pictures the list as it is now; only what's below [top] (px) will be faded. False if that failed. */
+    /** Pictures the list as it is now; only what's below [top] (px) will move. False if that failed. */
     suspend fun capture(top: Float = 0f): Boolean {
         val shot = runCatching { layer.toImageBitmap() }.getOrNull() ?: return false
         clipTop = top
-        alpha.snapTo(1f)
+        offsetX = 0f
+        alpha = 1f
         image = shot
         return true
     }
 
-    /** Fades the captured picture out over [durationMillis], then drops it. */
-    suspend fun fadeOut(durationMillis: Int) {
+    /** Slides the picture out like [ContentSwitch.exit] toward the side away from [direction], then drops it. */
+    suspend fun slideOut(direction: Int, shiftPx: Int) {
         val shot = image ?: return
         try {
-            alpha.animateTo(0f, Motion.tween(durationMillis, Motion.Exit))
+            val time = Animatable(0f)
+            time.animateTo(ContentSwitch.OutSlideMillis.toFloat(), Motion.tween(ContentSwitch.OutSlideMillis, LinearEasing)) {
+                val (x, a) = ContentSwitch.exitAt(value, direction, shiftPx)
+                offsetX = x
+                alpha = a
+            }
         } finally {
             if (image === shot) image = null
         }
     }
+
+    /** Drops the picture at once. */
+    fun clear() {
+        image = null
+    }
+
+    val showing: Boolean get() = image != null
 }
 
 @Composable
@@ -365,10 +428,12 @@ fun rememberListCrossfade(): ListCrossfade {
     return remember(layer) { ListCrossfade(layer) }
 }
 
-/** Records what's drawn (for the next [ListCrossfade.capture]) and draws the fading picture on top. */
+/** Records what's drawn (for the next [ListCrossfade.capture]) and draws the leaving picture on top. */
 fun Modifier.crossfadeSource(crossfade: ListCrossfade): Modifier = drawWithContent {
     crossfade.layer.record { this@drawWithContent.drawContent() }
     drawLayer(crossfade.layer)
     val shot = crossfade.image ?: return@drawWithContent
-    clipRect(top = crossfade.clipTop) { drawImage(shot, alpha = crossfade.alpha.value) }
+    clipRect(top = crossfade.clipTop) {
+        translate(left = crossfade.offsetX) { drawImage(shot, alpha = crossfade.alpha) }
+    }
 }

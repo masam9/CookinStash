@@ -11,18 +11,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +76,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -109,6 +104,7 @@ import com.sabri.recipes.ui.ScreenOrigin
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.categories.CategoryPickerDialog
 import com.sabri.recipes.ui.components.AnimatedDialog
+import com.sabri.recipes.ui.components.ContentSwitch
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
 import com.sabri.recipes.ui.components.CookTextButton
@@ -421,17 +417,13 @@ private fun RecipeSheet(
         )
     }
     run {
-        // Switching tabs: the old list slides out to one side, the new one comes in from the other,
-        // in the direction of the tapped tab. The steps arrive one after another.
-        val shift = with(LocalDensity.current) { 40.dp.roundToPx() }
+        // Switching tabs (the same motion as the category chips on Home, ContentSwitch): the old list
+        // slides out to one side, the new one comes in from the other, in the direction of the tapped
+        // tab. The steps arrive one after another.
+        val shift = with(LocalDensity.current) { ContentSwitch.ShiftDp.dp.roundToPx() }
         AnimatedContent(
             targetState = tab,
-            transitionSpec = {
-                val dir = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(Motion.tween(Motion.Medium, Motion.Enter)) { dir * shift } + fadeIn(Motion.tween(Motion.Medium))) togetherWith
-                    (slideOutHorizontally(Motion.tween(Motion.Short, Motion.Exit)) { -dir * shift } + fadeOut(Motion.tween(Motion.Short))) using
-                    SizeTransform(clip = false) { _, _ -> snap() }
-            },
+            transitionSpec = { ContentSwitch.transform(Motion.slideDirection(initialState, targetState), shift) },
             label = "tab",
         ) { shown ->
             Column {
@@ -487,11 +479,7 @@ private fun RecipeSheet(
                         SheetRow(
                             Modifier.padding(top = if (i == 0) 14.dp else 18.dp).then(
                                 if (delay > 0) {
-                                    Modifier.animateEnterExit(
-                                        enter = slideInHorizontally(Motion.tween(Motion.Short, Motion.Enter, delay)) { shift } +
-                                            fadeIn(Motion.tween(Motion.Short, delayMillis = delay)),
-                                        exit = ExitTransition.None,
-                                    )
+                                    Modifier.animateEnterExit(enter = ContentSwitch.item(shift, delay), exit = ExitTransition.None)
                                 } else Modifier,
                             ),
                         ) { StepRow(i + 1, step) }
@@ -593,12 +581,8 @@ private fun IngredientRow(
     roll: Motion.Roll,
     rollDelay: Int,
 ) {
-    val color by animateColorAsState(
-        if (checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-        Motion.tween(Motion.Medium),
-        label = "ingredient",
-    )
     val strike = animateFloatAsState(if (checked) 1f else 0f, Motion.tween(Motion.Medium, Motion.Standard), label = "strike")
+    val color = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant, strike.value)
     val nameLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
     val lineColor = { color }
     Column {

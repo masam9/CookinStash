@@ -3,7 +3,7 @@ package com.sabri.recipes.ui.theme
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import com.sabri.recipes.domain.ImportStage
 import com.sabri.recipes.ui.components.EggGrowth
 import org.junit.Assert.assertEquals
@@ -195,28 +195,72 @@ class MotionTest {
         assertEquals(0f, RecipeOpening.corner(52f, 1f), 0.0001f)
     }
 
-    // ── Mode and color changes crossfade every color ─────────────────────────
+    // ── Mode and color changes: one circle from the tapped spot ──────────────
 
     @Test
-    fun colorSchemeCrossfadeStartsAndEndsOnTheSchemes() {
-        val light = FixedColorSets.getValue(com.sabri.recipes.domain.AppColor.TOMATO).forMode(false)
-        val dark = FixedColorSets.getValue(com.sabri.recipes.domain.AppColor.BLUEBERRY).forMode(true)
-        val start = lerp(light, dark, 0f)
-        val end = lerp(light, dark, 1f)
-        assertColor(light.primary, start.primary)
-        assertColor(light.background, start.background)
-        assertColor(dark.primary, end.primary)
-        assertColor(dark.background, end.background)
-        assertColor(dark.onSurfaceVariant, end.onSurfaceVariant)
-        assertColor(dark.surfaceContainerHighest, end.surfaceContainerHighest)
-        // Halfway it's neither of them.
-        val mid = lerp(light, dark, 0.5f)
-        assertTrue(mid.background != light.background && mid.background != dark.background)
+    fun circleGrowsUntilItHasPassedTheFarthestCorner() {
+        val center = Offset(900f, 600f)
+        assertEquals(0f, Motion.revealRadius(0f, center, 1080f, 2400f, 4f), 0.001f)
+        val full = Motion.revealRadius(1f, center, 1080f, 2400f, 4f)
+        // The farthest corner is the bottom left one, plus the soft edge.
+        assertEquals(kotlin.math.hypot(900f, 1800f) + 4f, full, 0.01f)
     }
 
-    private fun assertColor(expected: Color, actual: Color) {
-        assertEquals(expected.red, actual.red, 0.01f)
-        assertEquals(expected.green, actual.green, 0.01f)
-        assertEquals(expected.blue, actual.blue, 0.01f)
+    @Test
+    fun statusBarSwitchesOnceTheCircleHasPassedIt() {
+        val center = Offset(300f, 800f)
+        assertFalse(Motion.revealCoversTop(center, 800f, 1080f))
+        assertTrue(Motion.revealCoversTop(center, kotlin.math.hypot(780f, 800f), 1080f))
+    }
+
+    @Test
+    fun onlyOneCircleAtATime() {
+        val runs = SingleRun()
+        val first = runs.start()
+        assertTrue(runs.isCurrent(first))
+        val second = runs.start()
+        assertFalse("a new tap finishes the running circle", runs.isCurrent(first))
+        assertTrue(runs.isCurrent(second))
+    }
+
+    @Test
+    fun reduceMotionTurnsTheCircleAndTheStaggerOff() {
+        // The circle and the arriving cards are extras: with "Remove animations" there's neither.
+        assertFalse(Motion.extras(reduce = true))
+        assertEquals(0, Motion.staggerDelay(3, reduce = true))
+    }
+
+    // ── Category chips slide like the tabs ───────────────────────────────────
+
+    @Test
+    fun listSlidesInFromTheSideOfTheTappedChip() {
+        // Tapping a chip to the right: the new list comes in from the right.
+        assertEquals(1, Motion.slideDirection(fromIndex = 0, toIndex = 2))
+        // To the left: from the left.
+        assertEquals(-1, Motion.slideDirection(fromIndex = 3, toIndex = 1))
+        // Ingredients (0) → Steps (1) and back, the same rule.
+        assertEquals(1, Motion.slideDirection(0, 1))
+        assertEquals(-1, Motion.slideDirection(1, 0))
+    }
+
+    @Test
+    fun oldContentIsGoneBeforeTheNewOneShows() {
+        // The two are never blended: the old fades out within the delay before the new one fades in.
+        assertTrue(com.sabri.recipes.ui.components.ContentSwitch.OutFadeMillis <= com.sabri.recipes.ui.components.ContentSwitch.InDelayMillis)
+    }
+
+    // ── Big cards ↔ grid: cards resize, text never doubled ───────────────────
+
+    @Test
+    fun cardTextFadesOutFirstAndBackInAtTheEnd() {
+        assertEquals(1f, Motion.resizeTextAlpha(0f), 0.0001f)
+        // Gone after the first 80 ms of 400.
+        assertEquals(0f, Motion.resizeTextAlpha(0.2f), 0.0001f)
+        assertEquals(0f, Motion.resizeTextAlpha(0.5f), 0.0001f)
+        assertEquals(0f, Motion.resizeTextAlpha(0.7f), 0.0001f)
+        // Back during the last 120 ms.
+        assertEquals(0.5f, Motion.resizeTextAlpha(0.85f), 0.0001f)
+        assertEquals(1f, Motion.resizeTextAlpha(1f), 0.0001f)
+        assertEquals(400, Motion.Resize)
     }
 }
