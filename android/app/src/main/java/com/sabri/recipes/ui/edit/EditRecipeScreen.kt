@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -47,7 +45,6 @@ import com.sabri.recipes.ui.components.CookTopBar
 import com.sabri.recipes.ui.components.LabeledField
 import com.sabri.recipes.ui.components.SecondaryButton
 import com.sabri.recipes.ui.components.SectionHeading
-import com.sabri.recipes.ui.components.riseIn
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import kotlinx.coroutines.delay
@@ -147,10 +144,8 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
     val vm: EditViewModel = viewModel(key = "edit-$recipeId") { EditViewModel(repo, recipeId) }
     val reduce = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
-    // Removed ingredients shrink away first; then the others move up and settle with a pop.
+    // Removed ingredients shrink to 90 % and fade out first; then the others move up.
     var leaving by remember { mutableStateOf(setOf<Long>()) }
-    // Ingredients added after the screen opened rise into place.
-    val loadedKeys = remember(vm.loaded) { vm.ingredients.map { it.key }.toSet() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -178,7 +173,7 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
             }
             item(key = "ingredients-heading") { SectionHeading("Ingredients", Modifier.padding(top = 6.dp)) }
             itemsIndexed(vm.ingredients, key = { _, d -> d.key }) { i, d ->
-                val gone by animateFloatAsState(if (d.key in leaving) 1f else 0f, Motion.tween(Motion.Medium, Motion.Exit), label = "gone")
+                val gone by animateFloatAsState(if (d.key in leaving) 1f else 0f, Motion.tween(Motion.Dialog, Motion.Exit), label = "gone")
                 IngredientEditor(
                     draft = d,
                     onChange = { vm.ingredients[i] = it },
@@ -186,7 +181,7 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
                         if (d.key !in leaving) {
                             leaving = leaving + d.key
                             scope.launch {
-                                if (Motion.extras(reduce)) delay(Motion.Medium.toLong())
+                                if (Motion.extras(reduce)) delay(Motion.Dialog.toLong())
                                 vm.remove(d.key)
                                 leaving = leaving - d.key
                             }
@@ -195,13 +190,16 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
                     onUp = { vm.move(i, i - 1) },
                     onDown = { vm.move(i, i + 1) },
                     modifier = Modifier
-                        .animateItem(fadeInSpec = Motion.tween(Motion.Medium), placementSpec = Motion.pop(), fadeOutSpec = null)
-                        .then(if (d.key !in loadedKeys) Modifier.riseIn() else Modifier)
+                        // New ones fade in, moved ones slide to their new place.
+                        .animateItem(
+                            fadeInSpec = Motion.tween(Motion.Dialog),
+                            placementSpec = Motion.tween(Motion.Screen, Motion.Standard),
+                            fadeOutSpec = null,
+                        )
                         .graphicsLayer {
-                            scaleX = 1f - 0.4f * gone
-                            scaleY = 1f - 0.4f * gone
+                            scaleX = 1f - 0.1f * gone
+                            scaleY = 1f - 0.1f * gone
                             alpha = 1f - gone
-                            translationY = gone * 16.dp.toPx()
                         },
                 )
             }

@@ -12,7 +12,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
@@ -78,7 +77,6 @@ import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.domain.ImportStage
 import com.sabri.recipes.domain.UrlParser
-import com.sabri.recipes.ui.SharedKeys
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.ActionRow
 import com.sabri.recipes.ui.components.CookIcon
@@ -90,7 +88,6 @@ import com.sabri.recipes.ui.components.MainButton
 import com.sabri.recipes.ui.components.NoticeCard
 import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.squish
-import com.sabri.recipes.ui.sharedScreenBounds
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.work.ExtractWork
@@ -212,14 +209,15 @@ fun AddRecipeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { CookTopBar("Add recipe", onBack) },
     ) { padding ->
-        // Waiting (the egg) and the form replace each other with a short fade and a small grow.
+        // Waiting (the egg) and the form replace each other: the whole screen changes, so it's a
+        // simple fade-through.
         val waiting = state is AddState.Working || state is AddState.Done
         AnimatedContent(
             targetState = waiting,
             modifier = Modifier.padding(padding).fillMaxSize(),
             transitionSpec = {
-                (fadeIn(Motion.tween(Motion.Medium)) + scaleIn(Motion.tween(Motion.Medium, Motion.Enter), initialScale = 0.92f)) togetherWith
-                    fadeOut(Motion.tween(Motion.Short))
+                fadeIn(Motion.tween(Motion.Dialog, Motion.Enter, delayMillis = Motion.Fade)) togetherWith
+                    fadeOut(Motion.tween(Motion.Fade, Motion.Exit))
             },
             contentAlignment = Alignment.TopCenter,
             label = "add",
@@ -492,7 +490,6 @@ private fun ErrorCard(
                     OutlinedButton(
                         onClick = if (second == SecondAction.SETTINGS) onSettings else onPaste,
                         modifier = Modifier.squish(secondPress)
-                            .then(if (second == SecondAction.SETTINGS) Modifier.sharedScreenBounds(SharedKeys.SETTINGS, isScreen = false) else Modifier)
                             .heightIn(min = 44.dp),
                         shape = CircleShape,
                         border = BorderStroke(1.dp, content),

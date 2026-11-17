@@ -98,7 +98,7 @@ private const val ViewSize = 62f
 @Composable
 fun FriedEgg(growth: EggSize, wobbling: Boolean, modifier: Modifier = Modifier, hop: Boolean = false) {
     val reduce = LocalReduceMotion.current
-    val white by animateFloatAsState(growth.white, Motion.tween(Motion.Long, Motion.Standard), label = "white")
+    val white by animateFloatAsState(growth.white, Motion.tween(Motion.Medium, Motion.Standard), label = "white")
     val yolk by animateFloatAsState(growth.yolk, Motion.popOrTween(reduce), label = "yolk")
     val wobble by animateFloatAsState(if (wobbling && Motion.loops(reduce)) 1f else 0f, Motion.tween(Motion.Medium), label = "wobble")
     val phase: State<Float> = if (Motion.loops(reduce)) {
