@@ -35,7 +35,7 @@ From `android/`, run `./gradlew testDebugUnitTest assembleRelease`. It must pass
 
 - One task, one branch from a fresh `main` (`fix/…`, `feature/…`, `docs/…`, `chore/…`), one PR. Put `Closes #N` in the PR when it closes an issue.
 - **I merge PRs myself.** Get the PR ready (CI green, no conflicts, not a draft), then stop and tell me.
-- **Release only when I say so:** `gh workflow run android.yml --ref main -f publish=true`. If signing secrets are missing, stop and tell me. Don't work around it.
+- **Release only when I say so.** See "Versions and releases".
 - If the code doesn't match what a task describes, stop and tell me instead of guessing.
 
 ## Writing
@@ -45,10 +45,24 @@ From `android/`, run `./gradlew testDebugUnitTest assembleRelease`. It must pass
 - Plain words and short sentences. Commit messages carry the technical detail.
 - `CHANGELOG.md` is for people who use the app: plain words, no file names. Sections `### Added`, `### Changed`, `### Fixed`, one line per change, and the "Full Changelog" compare link at the end.
 
-## Versions
+## Versions and releases
 
-Semantic Versioning. Patch (+0.0.1): something broken works again. Minor (+0.1.0): new behavior people notice.
-A release PR bumps `versionName` and raises `versionCode` by 1 in `android/app/build.gradle.kts`, and adds the changelog section.
+Semantic Versioning. Patch (+0.0.1): something broken works again, or small polish. Minor (+0.1.0): new behavior people notice. Major (1.0.0) only when I say so.
+
+**Normal PRs don't touch the version.** Don't change `versionName` or `versionCode`. Instead, add one line per change under `## [Unreleased]` at the top of `CHANGELOG.md`, in the right subsection (`### Added`, `### Changed`, `### Fixed`; create the subsection if it's missing).
+
+**When a PR is ready, ask me how to ship it.** In the same message where you tell me the PR is ready, show me what's under `[Unreleased]` (including this PR) and ask me to pick one:
+
+1. **Merge only:** it stays under `[Unreleased]` and goes out with a later release. This is the default for small fixes and polish.
+2. **Merge and release:** say which version you suggest and why (patch or minor, going by everything under `[Unreleased]`). If I pick this, add to the same PR: bump `versionName` to that version and raise `versionCode` by 1 in `android/app/build.gradle.kts`, rename `## [Unreleased]` to `## [x.y.z] - <today>`, add the "Full Changelog" compare link from the last release to the new one, and put a new empty `## [Unreleased]` above it. Then tell me the PR is ready again.
+
+Suggest "merge and release" yourself when something under `[Unreleased]` is urgent: a crash, data loss, or a main feature not working. Also mention it when every issue in the current milestone is done.
+
+**Release only after I've merged and confirmed it:** then run `gh workflow run android.yml --ref main -f publish=true`, watch the run, and send me the release link. If it fails, tell me what failed and don't retry blindly. If signing secrets are missing, stop and tell me.
+
+**Releasing what's already on `main`** (several merged PRs, no release yet): when I ask for it, open a small release PR `release/x.y.z` that only does the version bump and the changelog steps above. After I merge it, run the release.
+
+**Testing before a release:** every merge into `main` builds an APK in GitHub Actions ("Android build" run, "Artifacts"). It carries the old version number until the next release.
 
 ## Never
 
