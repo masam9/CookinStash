@@ -10,12 +10,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import com.sabri.recipes.ui.AppNavHost
 import com.sabri.recipes.ui.LaunchRequest
+import com.sabri.recipes.ui.components.LocalThemeReveal
+import com.sabri.recipes.ui.components.rememberThemeReveal
+import com.sabri.recipes.ui.components.themeReveal
 import com.sabri.recipes.ui.theme.RecipeTheme
 import com.sabri.recipes.work.Notifications
 
@@ -40,10 +47,16 @@ class MainActivity : ComponentActivity() {
             // app on a light phone needs light icons, and the other way round.
             LaunchedEffect(dark) { applySystemBars(dark) }
             RecipeTheme(color = color, mode = mode) {
-                AppNavHost(
-                    launch = launch.value,
-                    onLaunchHandled = { launch.value = null },
-                )
+                // Changing the color or mode in Settings spreads the new colors from the tapped spot.
+                val reveal = rememberThemeReveal()
+                CompositionLocalProvider(LocalThemeReveal provides reveal) {
+                    Box(Modifier.fillMaxSize().themeReveal(reveal)) {
+                        AppNavHost(
+                            launch = launch.value,
+                            onLaunchHandled = { launch.value = null },
+                        )
+                    }
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.sabri.recipes.ui.edit
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,19 +14,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -39,10 +41,16 @@ import com.sabri.recipes.domain.IngredientFormatter
 import com.sabri.recipes.domain.QuantityParser
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.CookIconButton
+import com.sabri.recipes.ui.components.CookTextButton
 import com.sabri.recipes.ui.components.CookTopBar
 import com.sabri.recipes.ui.components.LabeledField
 import com.sabri.recipes.ui.components.SecondaryButton
 import com.sabri.recipes.ui.components.SectionHeading
+import com.sabri.recipes.ui.components.riseIn
+import com.sabri.recipes.ui.theme.LocalReduceMotion
+import com.sabri.recipes.ui.theme.Motion
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 data class IngredientDraft(
@@ -100,6 +108,10 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
         if (to in ingredients.indices) ingredients.add(to, ingredients.removeAt(from))
     }
 
+    fun remove(key: Long) {
+        ingredients.removeAll { it.key == key }
+    }
+
     val canSave get() = title.isNotBlank()
 
     fun save(onSaved: (Long) -> Unit) = viewModelScope.launch {
@@ -133,6 +145,12 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
 fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val repo = appContainer().repository
     val vm: EditViewModel = viewModel(key = "edit-$recipeId") { EditViewModel(repo, recipeId) }
+    val reduce = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    // Removed ingredients shrink away first; then the others move up and settle with a pop.
+    var leaving by remember { mutableStateOf(setOf<Long>()) }
+    // Ingredients added after the screen opened rise into place.
+    val loadedKeys = remember(vm.loaded) { vm.ingredients.map { it.key }.toSet() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -140,7 +158,7 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
             CookTopBar(
                 title = if (recipeId == 0L) "New recipe" else "Edit recipe",
                 onBack = onBack,
-                actions = { TextButton(onClick = { vm.save(onSaved) }, enabled = vm.canSave) { Text("Save") } },
+                actions = { CookTextButton("Save", onClick = { vm.save(onSaved) }, enabled = vm.canSave) },
             )
         },
     ) { padding ->
@@ -160,12 +178,31 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
             }
             item(key = "ingredients-heading") { SectionHeading("Ingredients", Modifier.padding(top = 6.dp)) }
             itemsIndexed(vm.ingredients, key = { _, d -> d.key }) { i, d ->
+                val gone by animateFloatAsState(if (d.key in leaving) 1f else 0f, Motion.tween(Motion.Medium, Motion.Exit), label = "gone")
                 IngredientEditor(
                     draft = d,
                     onChange = { vm.ingredients[i] = it },
-                    onRemove = { vm.ingredients.removeAt(i) },
+                    onRemove = {
+                        if (d.key !in leaving) {
+                            leaving = leaving + d.key
+                            scope.launch {
+                                if (Motion.extras(reduce)) delay(Motion.Medium.toLong())
+                                vm.remove(d.key)
+                                leaving = leaving - d.key
+                            }
+                        }
+                    },
                     onUp = { vm.move(i, i - 1) },
                     onDown = { vm.move(i, i + 1) },
+                    modifier = Modifier
+                        .animateItem(fadeInSpec = Motion.tween(Motion.Medium), placementSpec = Motion.pop(), fadeOutSpec = null)
+                        .then(if (d.key !in loadedKeys) Modifier.riseIn() else Modifier)
+                        .graphicsLayer {
+                            scaleX = 1f - 0.4f * gone
+                            scaleY = 1f - 0.4f * gone
+                            alpha = 1f - gone
+                            translationY = gone * 16.dp.toPx()
+                        },
                 )
             }
             item(key = "add-ingredient") { SecondaryButton("Add ingredient", vm::addIngredient, icon = R.drawable.ic_add) }
@@ -193,9 +230,11 @@ private fun IngredientEditor(
     onRemove: () -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val inner = MaterialTheme.colorScheme.background
     Surface(
+        modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -211,10 +250,10 @@ private fun IngredientEditor(
                 LabeledField("Section", draft.section, { onChange(draft.copy(section = it)) }, Modifier.weight(1f), container = inner)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onUp) { CookIcon(R.drawable.ic_chevron_up, "Move up") }
-                IconButton(onClick = onDown) { CookIcon(R.drawable.ic_chevron_down, "Move down") }
+                CookIconButton(onClick = onUp) { CookIcon(R.drawable.ic_chevron_up, "Move up") }
+                CookIconButton(onClick = onDown) { CookIcon(R.drawable.ic_chevron_down, "Move down") }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRemove) { CookIcon(R.drawable.ic_close, "Remove ingredient") }
+                CookIconButton(onClick = onRemove) { CookIcon(R.drawable.ic_close, "Remove ingredient") }
             }
         }
     }

@@ -10,20 +10,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,7 +41,11 @@ import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.remote.GeminiModels
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CookIcon
+import com.sabri.recipes.ui.components.CookIconButton
+import com.sabri.recipes.ui.components.CookTextButton
 import com.sabri.recipes.ui.components.CookTopBar
+import com.sabri.recipes.ui.components.EggGrowth
+import com.sabri.recipes.ui.components.FriedEgg
 import com.sabri.recipes.ui.components.LabeledField
 import com.sabri.recipes.ui.components.LinkButton
 import com.sabri.recipes.ui.components.MainButton
@@ -120,7 +120,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 trailingIcon = {
-                    TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
+                    CookTextButton(if (showKey) "Hide" else "Show", onClick = { showKey = !showKey })
                 },
             )
             LinkButton(
@@ -143,7 +143,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     fieldModifier = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable),
                     trailingIcon = {
-                        IconButton(onClick = { modelMenuOpen = !modelMenuOpen }) {
+                        CookIconButton(onClick = { modelMenuOpen = !modelMenuOpen }) {
                             CookIcon(
                                 if (modelMenuOpen) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down,
                                 if (modelMenuOpen) "Hide models" else "Show models",
@@ -193,7 +193,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
                 enabled = apiKey.isNotBlank() && !loadingModels,
                 content = if (loadingModels) {
-                    { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current) }
+                    { FriedEgg(EggGrowth.Text, wobbling = true, modifier = Modifier.size(24.dp)) }
                 } else null,
             )
             MainButton(
@@ -233,7 +233,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
                 enabled = !updating,
                 content = if (updating) {
-                    { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current) }
+                    { FriedEgg(EggGrowth.Text, wobbling = true, modifier = Modifier.size(24.dp)) }
                 } else null,
             )
         }
