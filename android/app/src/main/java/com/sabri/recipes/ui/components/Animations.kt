@@ -362,7 +362,11 @@ object ContentSwitch {
 
     /** Both together, for an AnimatedContent. The height just changes, so the page never moves by itself. */
     fun transform(direction: Int, shiftPx: Int): ContentTransform =
-        enter(direction, shiftPx) togetherWith exit(direction, shiftPx) using SizeTransform(clip = false) { _, _ -> snap() }
+        ContentTransform(
+            targetContentEnter = enter(direction, shiftPx),
+            initialContentExit = exit(direction, shiftPx),
+            sizeTransform = SizeTransform(clip = false) { _, _ -> snap() },
+        )
 
     /** One staggered item inside the new content (on top of [enter]), [delayMillis] later than the first. */
     fun item(shiftPx: Int, delayMillis: Int): EnterTransition =
