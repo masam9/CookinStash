@@ -1,6 +1,10 @@
 # Android / Gradle
 .gradle/
 build/
+daemon/
+caches/
+kotlin-profile/
+.tmp/
 local.properties
 .idea/
 *.iml
