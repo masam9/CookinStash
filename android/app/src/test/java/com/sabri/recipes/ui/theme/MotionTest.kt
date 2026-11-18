@@ -190,6 +190,37 @@ class MotionTest {
     }
 
     @Test
+    fun closingSheetSlidesStraightDownOffTheScreen() {
+        // Screen 2400 px tall, sheet top at 860 px when going back starts.
+        assertEquals(0f, RecipeOpening.closingSheetOffset(0f, 2400f, 860f), 0.001f)
+        assertEquals(770f, RecipeOpening.closingSheetOffset(0.5f, 2400f, 860f), 0.001f)
+        // At the end its top is exactly at the bottom edge: fully off the screen.
+        assertEquals(1540f, RecipeOpening.closingSheetOffset(1f, 2400f, 860f), 0.001f)
+    }
+
+    @Test
+    fun closingSheetDoesNotFollowThePicture() {
+        // The sheet only depends on how far it has dropped and where it started, never on where
+        // the picture is on its way back to the card.
+        val before = RecipeOpening.closingSheetOffset(0.3f, 2400f, 860f)
+        RecipeOpening.picture(card, header, 0.2f)
+        assertEquals(before, RecipeOpening.closingSheetOffset(0.3f, 2400f, 860f), 0.0001f)
+        // Always moving down, never back up like the old glued sheet.
+        assertTrue(RecipeOpening.closingSheetOffset(0.3f, 2400f, 860f) >= 0f)
+    }
+
+    @Test
+    fun scrolledSheetStillLeavesTheScreen() {
+        // Scrolled up so its top is above the screen: it slides the whole screen height.
+        assertEquals(2400f, RecipeOpening.closingSheetOffset(1f, 2400f, -300f), 0.001f)
+    }
+
+    @Test
+    fun sheetIsGoneBeforeThePictureLands() {
+        assertTrue(Motion.SheetDrop < Motion.RecipeClose)
+    }
+
+    @Test
     fun cornersGoFromTheCardsToSquare() {
         assertEquals(52f, RecipeOpening.corner(52f, 0f), 0.0001f)
         assertEquals(0f, RecipeOpening.corner(52f, 1f), 0.0001f)

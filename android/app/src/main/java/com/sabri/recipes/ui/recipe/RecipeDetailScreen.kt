@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -151,7 +152,7 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
 
     val item = data
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val opening = rememberOpeningMotion(recipeId)
+    val opening = rememberOpeningMotion(recipeId, scroll)
 
     // A Surface for the text and icon color (onBackground; texts without an own color were black in
     // dark mode before). Its background is drawn separately, so it can fade while the recipe opens.
@@ -278,7 +279,7 @@ private class OpeningMotion(
 )
 
 @Composable
-private fun rememberOpeningMotion(recipeId: Long): OpeningMotion {
+private fun rememberOpeningMotion(recipeId: Long, scroll: ScrollState): OpeningMotion {
     val origin = LocalScreenOrigin.current
     val screen = LocalScreenScope.current
     if (origin == null || screen == null) return OpeningMotion(null, Modifier, Modifier, Modifier, Modifier)
@@ -289,23 +290,37 @@ private fun rememberOpeningMotion(recipeId: Long): OpeningMotion {
         delay(Motion.RecipeOpen.toLong())
         arrived = true
     }
-    val progress = screen.transition.animateFloat({ Motion.tween(Motion.RecipeOpen, Motion.Enter) }, label = "open") { state ->
+    // The picture: grows out of the card when opening (400 ms), shrinks back into it when going back (350 ms).
+    val progress = screen.transition.animateFloat(
+        {
+            if (targetState == EnterExitState.Visible) Motion.tween(Motion.RecipeOpen, Motion.Enter)
+            else Motion.tween(Motion.RecipeClose, Motion.Standard)
+        },
+        label = "open",
+    ) { state ->
         when (state) {
             EnterExitState.Visible -> 1f
             EnterExitState.PreEnter -> if (arrived) 1f else 0f
             EnterExitState.PostExit -> if (coveredByEdit) 1f else 0f
         }
     }
+    // Going back, the sheet has its own movement: straight down off the screen (250 ms), done before
+    // the picture lands. It no longer follows the picture back up into the card.
+    val drop = screen.transition.animateFloat({ Motion.tween(Motion.SheetDrop, Motion.Exit) }, label = "drop") { state ->
+        if (state == EnterExitState.PostExit && !coveredByEdit) 1f else 0f
+    }
     val fade = Motion.Fade
     val enter = !arrived
     val exit = !coveredByEdit
     val pictureHeight = with(LocalDensity.current) { PictureHeight.toPx() }
+    val sheetTop = with(LocalDensity.current) { (PictureHeight - SheetOverlap).toPx() }
     return with(screen) {
         OpeningMotion(
             origin = origin,
+            // Going back, the background fades right away, so Home is behind the recipe from the start.
             background = Modifier.animateEnterExit(
                 enter = if (enter) fadeIn(Motion.tween(fade)) else EnterTransition.None,
-                exit = if (exit) fadeOut(Motion.tween(fade, delayMillis = Motion.RecipeOpen - fade)) else ExitTransition.None,
+                exit = if (exit) fadeOut(Motion.tween(Motion.Short, Motion.Exit)) else ExitTransition.None,
             ),
             picture = Modifier
                 .layout { measurable, constraints ->
@@ -319,12 +334,17 @@ private fun rememberOpeningMotion(recipeId: Long): OpeningMotion {
                 .roundedClip { RecipeOpening.corner(origin.cornerPx, progress.value) },
             sheet = Modifier
                 .graphicsLayer {
-                    val full = Rect(0f, 0f, size.width, pictureHeight)
-                    translationY = RecipeOpening.sheetOffset(origin.bounds, full, progress.value)
+                    translationY = if (screen.transition.targetState == EnterExitState.PostExit && exit) {
+                        RecipeOpening.closingSheetOffset(drop.value, size.height, sheetTop - scroll.value)
+                    } else {
+                        // Opening: the sheet sits on the growing picture's bottom edge.
+                        RecipeOpening.sheetOffset(origin.bounds, Rect(0f, 0f, size.width, pictureHeight), progress.value)
+                    }
                 }
+                // Going back: no fade, it slides away.
                 .animateEnterExit(
                     enter = if (enter) fadeIn(Motion.tween(fade, delayMillis = fade)) else EnterTransition.None,
-                    exit = if (exit) fadeOut(Motion.tween(fade, delayMillis = Motion.RecipeOpen - 2 * fade)) else ExitTransition.None,
+                    exit = ExitTransition.None,
                 ),
             buttons = Modifier.animateEnterExit(
                 enter = if (enter) fadeIn(Motion.tween(fade, delayMillis = Motion.RecipeOpen - fade)) else EnterTransition.None,
