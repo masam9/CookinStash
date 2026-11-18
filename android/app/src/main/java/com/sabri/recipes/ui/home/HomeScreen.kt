@@ -275,8 +275,14 @@ fun HomeScreen(
     // Cards move to their new place: after switching the view (with their resize) and after a delete.
     val cardPlacement: FiniteAnimationSpec<IntOffset> = Motion.tween(Motion.Resize, Motion.Standard)
     // The card whose picture is opening into the recipe screen: hidden here while Home fades out.
-    var opened by remember { mutableStateOf<Long?>(null) }
-    val leavingHome = LocalScreenScope.current?.transition?.targetState == EnterExitState.PostExit
+    // Its own picture is hidden while the flying one is on its way, both ways, and shows the moment
+    // the flying one lands (when the transition ends). Saved, because Home is rebuilt on the way back.
+    var opened by rememberSaveable { mutableStateOf<Long?>(null) }
+    val homeTransition = LocalScreenScope.current?.transition
+    val pictureTravelling = homeTransition != null && homeTransition.currentState != homeTransition.targetState
+    LaunchedEffect(homeTransition?.currentState, homeTransition?.targetState) {
+        if (homeTransition?.currentState == EnterExitState.Visible && homeTransition.targetState == EnterExitState.Visible) opened = null
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -373,7 +379,7 @@ fun HomeScreen(
                                 compact = compact,
                                 resize = resize,
                                 leaving = id in Leaving.recipes,
-                                hidePicture = leavingHome && opened == id,
+                                hidePicture = pictureTravelling && opened == id,
                                 hidden = { hideCards },
                                 riseDelay = fromView?.let { Motion.Short + Motion.staggerDelay(it, reduce) },
                                 onClick = { picture ->

@@ -51,6 +51,12 @@ object Motion {
     /** Opening a recipe from its picture, the one big moment. */
     const val RecipeOpen = 400
 
+    /** Going back from a recipe: the picture shrinking back into its card. */
+    const val RecipeClose = 350
+
+    /** Going back from a recipe: the text sheet sliding down off the screen. */
+    const val SheetDrop = 250
+
     /** Things arriving (decelerate). */
     val Enter = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
@@ -223,6 +229,14 @@ object RecipeOpening {
      * (minus the usual overlap), so there's never a gap or a covered title.
      */
     fun sheetOffset(from: Rect, to: Rect, progress: Float): Float = lerpF(from.bottom - to.bottom, 0f, progress)
+
+    /**
+     * Going back: how far the sheet has slid down, for [drop] 0 (in place) to 1 (just off the bottom
+     * of a screen [screenHeight] tall). [sheetTop] is where its top is on screen when going back
+     * starts (lower when scrolled). It doesn't follow the picture: it only goes straight down.
+     */
+    fun closingSheetOffset(drop: Float, screenHeight: Float, sheetTop: Float): Float =
+        drop.coerceIn(0f, 1f) * (screenHeight - sheetTop.coerceAtLeast(0f)).coerceAtLeast(0f)
 
     /** The picture's corner radius: the card's at 0, square at 1. */
     fun corner(fromRadius: Float, progress: Float): Float = lerpF(fromRadius, 0f, progress)
