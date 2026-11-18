@@ -5,6 +5,9 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Changed
+- Closing a recipe is smoother: the text slides down while the picture goes back to its card
+
 ## [0.7.0] - 2026-11-17
 
 ### Added
