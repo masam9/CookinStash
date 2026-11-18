@@ -294,4 +294,65 @@ class MotionTest {
         assertEquals(1f, Motion.resizeTextAlpha(1f), 0.0001f)
         assertEquals(400, Motion.Resize)
     }
+
+    // ── Going back: the hand-off from the flying picture to the card's own picture ──
+
+    /**
+     * One frame of going back, as the screens behave: the transition's clock runs to RecipeClose,
+     * the recipe screen (with the flying picture) is removed in the frame the clock reaches its end
+     * or one frame later, and Home only sees its transition as finished one frame after that.
+     */
+    private data class LandingFrame(val flyingDrawn: Boolean, val travelling: Boolean, val landing: Float)
+
+    private fun goingBack(frameMs: Float, removalDelayFrames: Int): List<LandingFrame> {
+        val end = Motion.RecipeClose.toFloat()
+        val lastFrame = generateSequence(0) { it + 1 }.first { it * frameMs >= end }
+        val removed = lastFrame + removalDelayFrames
+        return (0..removed + 3).map { frame ->
+            val clock = (frame * frameMs).coerceAtMost(end)
+            LandingFrame(
+                flyingDrawn = frame < removed,
+                travelling = frame < removed + 1,
+                landing = clock / end,
+            )
+        }
+    }
+
+    private fun cardHidden(f: LandingFrame) =
+        RecipeOpening.cardPictureHidden(travelling = f.travelling, opened = true, closing = true, landing = f.landing)
+
+    @Test
+    fun goingBackThereIsNeverAFrameWithoutAPicture() {
+        // 120 Hz and 60 Hz, removal in the last frame or one later, and "Remove animations" (one frame).
+        for (frameMs in listOf(1000f / 120, 1000f / 60, Float.MAX_VALUE)) {
+            for (delay in 0..1) {
+                goingBack(frameMs, delay).forEachIndexed { i, f ->
+                    assertTrue("frame $i at ${frameMs}ms, removal +$delay: no picture", f.flyingDrawn || !cardHidden(f))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun goingBackWaitingForTheTransitionToEndLeftOneEmptyFrame() {
+        // The old rule (hidden until Home's transition has ended) is what gave the flash in issue #38.
+        val empty = goingBack(1000f / 120, 0).count { !it.flyingDrawn && it.travelling }
+        assertEquals(1, empty)
+    }
+
+    @Test
+    fun goingBackTheCardPictureStaysHiddenUntilThePictureLands() {
+        goingBack(1000f / 120, 0).filter { it.landing < 1f }.forEach { assertTrue(it.flyingDrawn && cardHidden(it)) }
+    }
+
+    @Test
+    fun cardPictureOnlyHidesForTheOpenedCardWhileTravelling() {
+        // Opening: hidden the whole way, Home fades out meanwhile.
+        assertTrue(RecipeOpening.cardPictureHidden(travelling = true, opened = true, closing = false, landing = 0f))
+        assertTrue(RecipeOpening.cardPictureHidden(travelling = true, opened = true, closing = false, landing = 1f))
+        // Other cards, and any card once nothing is travelling, always show their picture.
+        assertFalse(RecipeOpening.cardPictureHidden(travelling = true, opened = false, closing = true, landing = 0f))
+        assertFalse(RecipeOpening.cardPictureHidden(travelling = false, opened = true, closing = true, landing = 0f))
+        assertFalse(RecipeOpening.cardPictureHidden(travelling = false, opened = true, closing = false, landing = 0f))
+    }
 }

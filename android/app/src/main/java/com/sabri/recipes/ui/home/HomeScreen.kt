@@ -8,9 +8,12 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -125,6 +128,7 @@ import com.sabri.recipes.ui.components.squish
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.LocalThemeKey
 import com.sabri.recipes.ui.theme.Motion
+import com.sabri.recipes.ui.theme.RecipeOpening
 import com.sabri.recipes.ui.theme.ScrollLatch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -275,11 +279,28 @@ fun HomeScreen(
     // Cards move to their new place: after switching the view (with their resize) and after a delete.
     val cardPlacement: FiniteAnimationSpec<IntOffset> = Motion.tween(Motion.Resize, Motion.Standard)
     // The card whose picture is opening into the recipe screen: hidden here while Home fades out.
-    // Its own picture is hidden while the flying one is on its way, both ways, and shows the moment
-    // the flying one lands (when the transition ends). Saved, because Home is rebuilt on the way back.
+    // Its own picture is hidden while the flying one is on its way, both ways. Saved, because Home is
+    // rebuilt on the way back.
     var opened by rememberSaveable { mutableStateOf<Long?>(null) }
     val homeTransition = LocalScreenScope.current?.transition
-    val pictureTravelling = homeTransition != null && homeTransition.currentState != homeTransition.targetState
+    // Going back, this runs on the same clock as the picture shrinking into its card (RecipeClose in
+    // RecipeDetailScreen), so it reaches 1 in the very frame the picture lands. The card's picture
+    // shows from that frame on, under the flying one until the recipe screen is gone. Waiting for
+    // Home's transition to end instead left one frame with neither picture (issue #38).
+    val landing = homeTransition?.animateFloat(
+        {
+            if (opened != null && targetState == EnterExitState.Visible) Motion.tween(Motion.RecipeClose, LinearEasing)
+            else snap()
+        },
+        label = "landing",
+    ) { if (it == EnterExitState.Visible) 1f else 0f }
+    // Read while drawing, so it follows the transition frame by frame without recomposing Home.
+    fun pictureHidden(id: Long): Boolean = homeTransition != null && landing != null && RecipeOpening.cardPictureHidden(
+        travelling = homeTransition.currentState != homeTransition.targetState,
+        opened = opened == id,
+        closing = homeTransition.targetState == EnterExitState.Visible,
+        landing = landing.value,
+    )
     LaunchedEffect(homeTransition?.currentState, homeTransition?.targetState) {
         if (homeTransition?.currentState == EnterExitState.Visible && homeTransition.targetState == EnterExitState.Visible) opened = null
     }
@@ -379,7 +400,7 @@ fun HomeScreen(
                                 compact = compact,
                                 resize = resize,
                                 leaving = id in Leaving.recipes,
-                                hidePicture = pictureTravelling && opened == id,
+                                hidePicture = { pictureHidden(id) },
                                 hidden = { hideCards },
                                 riseDelay = fromView?.let { Motion.Short + Motion.staggerDelay(it, reduce) },
                                 onClick = { picture ->
@@ -585,7 +606,7 @@ private fun RecipeCard(
     compact: Boolean,
     resize: CardResize,
     leaving: Boolean,
-    hidePicture: Boolean,
+    hidePicture: () -> Boolean,
     hidden: () -> Boolean,
     riseDelay: Int?,
     onClick: (picture: PictureOrigin?) -> Unit,
@@ -653,7 +674,7 @@ private fun RecipeCard(
                     val placeable = measurable.measure(Constraints.fixed(pw.coerceAtLeast(1), ph.coerceAtLeast(1)))
                     layout(w, h) { placeable.place(0, 0) }
                 }
-                .graphicsLayer { alpha = if (hidePicture) 0f else 1f },
+                .graphicsLayer { alpha = if (hidePicture()) 0f else 1f },
             shape = pictureShape,
             onLoaded = { pictureLoaded = true },
         )
