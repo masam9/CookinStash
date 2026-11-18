@@ -241,6 +241,19 @@ object RecipeOpening {
     /** The picture's corner radius: the card's at 0, square at 1. */
     fun corner(fromRadius: Float, progress: Float): Float = lerpF(fromRadius, 0f, progress)
 
+    /**
+     * Whether the card's own picture on Home is hidden while a picture flies between it and the
+     * recipe screen. [travelling]: Home's screen transition is running. [opened]: this card's picture
+     * is the one flying. [closing]: going back to Home. [landing]: 0 to 1 on the same clock as the
+     * picture going back (it is 1 in the frame the picture lands).
+     *
+     * Going back, the card's picture shows again as soon as the flying one has landed, not when Home's
+     * transition has ended: Home only learns that one frame after the recipe screen (and the flying
+     * picture with it) is gone, which left one frame with neither picture.
+     */
+    fun cardPictureHidden(travelling: Boolean, opened: Boolean, closing: Boolean, landing: Float): Boolean =
+        travelling && opened && !(closing && landing >= 1f)
+
     private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 }
 
