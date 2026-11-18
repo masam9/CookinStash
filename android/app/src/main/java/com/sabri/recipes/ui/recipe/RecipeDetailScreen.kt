@@ -67,15 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
@@ -700,13 +694,13 @@ private fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
-/** Clips to a rounded rectangle whose corner radius (px) may change every frame (read while drawing). */
-private fun Modifier.roundedClip(radiusPx: () -> Float): Modifier = drawWithContent {
+/**
+ * Clips to a rounded rectangle whose corner radius (px) may change every frame (read while drawing).
+ * It clips the same way as Modifier.clip with a RoundedCornerShape, which the card's picture on Home
+ * uses, so when the picture lands in its card the corners match to the pixel.
+ */
+private fun Modifier.roundedClip(radiusPx: () -> Float): Modifier = graphicsLayer {
     val r = radiusPx()
-    if (r <= 0f) {
-        drawContent()
-    } else {
-        val path = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r))) }
-        clipPath(path) { this@drawWithContent.drawContent() }
-    }
+    shape = if (r > 0f) RoundedCornerShape(r) else RectangleShape
+    clip = true
 }
