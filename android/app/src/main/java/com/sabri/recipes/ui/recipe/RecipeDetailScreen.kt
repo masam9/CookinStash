@@ -341,9 +341,10 @@ private fun rememberOpeningMotion(recipeId: Long, scroll: ScrollState): OpeningM
                         RecipeOpening.sheetOffset(origin.bounds, Rect(0f, 0f, size.width, pictureHeight), progress.value)
                     }
                 }
-                // Going back: no fade, it slides away.
+                // Opening: it starts fading in while Home fades out, so there's never only the
+                // picture on an empty screen. Going back: no fade, it slides away.
                 .animateEnterExit(
-                    enter = if (enter) fadeIn(Motion.tween(fade, delayMillis = fade)) else EnterTransition.None,
+                    enter = if (enter) fadeIn(Motion.tween(Motion.Short, Motion.Enter)) else EnterTransition.None,
                     exit = ExitTransition.None,
                 ),
             buttons = Modifier.animateEnterExit(
