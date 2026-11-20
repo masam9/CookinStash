@@ -5,11 +5,15 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-20
+
 ### Changed
 - Closing a recipe is smoother: the text slides down while the picture goes back to its card
 
 ### Fixed
 - The recipe picture no longer flashes white for a moment when you go back to the home screen
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.7.0...v0.7.1
 
 ## [0.7.0] - 2026-11-17
 
@@ -26,6 +30,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ### Fixed
 - Recipe: the page can be scrolled up over the whole picture and stays where you leave it
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.6.0...v0.7.0
 
 ## [0.6.0] - 2026-11-16
 
