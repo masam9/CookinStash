@@ -67,12 +67,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -83,6 +88,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sabri.recipes.R
 import com.sabri.recipes.data.db.IngredientEntity
@@ -149,10 +155,20 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val opening = rememberOpeningMotion(recipeId, scroll)
 
+    // Switching tabs never jumps (TabSwitchScroll): where the tabs and "the line" are. The line is
+    // right under the floating buttons with a picture, the top of the scrolling area without one.
+    val spots = remember { TabSpots() }
+    var viewportPx by remember { mutableIntStateOf(0) }
+    var boxTopPx by remember { mutableIntStateOf(0) }
+    var buttonsBottomPx by remember { mutableIntStateOf(0) }
+    var tabsHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val bottomPaddingPx = with(density) { (32.dp + bottomInset).roundToPx() }
+
     // A Surface for the text and icon color (onBackground; texts without an own color were black in
     // dark mode before). Its background is drawn separately, so it can fade while the recipe opens.
     Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { boxTopPx = it.positionInRoot().y.roundToInt() }) {
             val viewport = maxHeight
             Box(Modifier.matchParentSize().then(opening.background).background(MaterialTheme.colorScheme.background))
 
@@ -176,12 +192,35 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
             val current = servings ?: base
             if (tab == 1) KeepScreenOn() // cooking mode while the steps are shown
 
+            val line = if (pictureUrl != null) (buttonsBottomPx - boxTopPx).coerceAtLeast(0) else 0
+            val minTabHeight = with(density) {
+                TabSwitchScroll.minTabContentHeight(viewportPx, line, tabsHeightPx, bottomPaddingPx).toDp()
+            }
+            // Scrolled into the list: the tabs go onto the line, in this same frame, before the new tab
+            // is shown. Otherwise nothing moves. The minimum height keeps either position reachable.
+            fun switchTab(new: Int) {
+                if (new == tab) return
+                val content = spots.content?.takeIf { it.isAttached }
+                val tabs = spots.tabs?.takeIf { it.isAttached }
+                if (content != null && tabs != null) {
+                    val tabsTop = content.localPositionOf(tabs, Offset.Zero).y.roundToInt()
+                    val target = TabSwitchScroll.scrollAfterTabSwitch(scroll.value, tabsTop, line)
+                    if (target != scroll.value) scroll.dispatchRawDelta((target - scroll.value).toFloat())
+                }
+                tab = new
+            }
+
             val sheet: @Composable (Boolean) -> Unit = { onPicture ->
                 RecipeSheet(
                     details = item,
                     onSheet = onPicture,
                     tab = tab,
-                    onTab = { tab = it },
+                    onTab = ::switchTab,
+                    minTabHeight = minTabHeight,
+                    onTabsPlaced = {
+                        spots.tabs = it
+                        tabsHeightPx = it.size.height
+                    },
                     base = base,
                     current = current,
                     roll = roll,
@@ -210,16 +249,30 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
 
             if (pictureUrl != null) {
                 // The picture (drawn above) stays put; the sheet scrolls up over it, the buttons float on top.
-                Column(Modifier.fillMaxSize().then(opening.sheet).verticalScroll(scroll)) {
+                Column(
+                    Modifier.fillMaxSize().then(opening.sheet)
+                        .onSizeChanged { viewportPx = it.height }
+                        .verticalScroll(scroll)
+                        .onGloballyPositioned { spots.content = it },
+                ) {
                     Spacer(Modifier.height(PictureHeight - SheetOverlap))
                     Column(Modifier.heightIn(min = viewport).padding(bottom = 32.dp + bottomInset)) { sheet(true) }
                 }
-                buttons(Modifier.then(opening.buttons).statusBarsPadding().padding(12.dp))
+                buttons(
+                    Modifier.then(opening.buttons).statusBarsPadding().padding(12.dp)
+                        .onGloballyPositioned { buttonsBottomPx = (it.positionInRoot().y + it.size.height).roundToInt() },
+                )
             } else {
                 // No picture: the buttons are a normal row, the content starts below them.
                 Column(Modifier.fillMaxSize()) {
                     buttons(Modifier.statusBarsPadding().padding(12.dp))
-                    Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 32.dp + bottomInset)) { sheet(false) }
+                    Column(
+                        Modifier.weight(1f)
+                            .onSizeChanged { viewportPx = it.height }
+                            .verticalScroll(scroll)
+                            .onGloballyPositioned { spots.content = it }
+                            .padding(bottom = 32.dp + bottomInset),
+                    ) { sheet(false) }
                 }
             }
         }
@@ -394,6 +447,8 @@ private fun RecipeSheet(
     onSheet: Boolean,
     tab: Int,
     onTab: (Int) -> Unit,
+    minTabHeight: Dp,
+    onTabsPlaced: (LayoutCoordinates) -> Unit,
     base: Int?,
     current: Int?,
     roll: Motion.Roll,
@@ -433,6 +488,7 @@ private fun RecipeSheet(
             selected = tab,
             labels = listOf("Ingredients (${details.ingredients.size})", "Steps (${r.steps.size})"),
             onSelect = onTab,
+            modifier = Modifier.onGloballyPositioned(onTabsPlaced),
         )
     }
     run {
@@ -445,7 +501,10 @@ private fun RecipeSheet(
             // The picture stays behind the sheet, and the rows (with their own backgrounds) slide and
             // fade during the switch. This background doesn't animate, so the picture never shows
             // through the tab content while it switches.
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background),
+            // The minimum height keeps the page tall enough for either tab, so a switch to a shorter tab
+            // never shortens it under the scroll position (that clamp was the jump, see TabSwitchScroll).
+            // Short tabs get empty space in the background color at the end of the page.
+            modifier = Modifier.fillMaxWidth().heightIn(min = minTabHeight).background(MaterialTheme.colorScheme.background),
             transitionSpec = { ContentSwitch.transform(Motion.slideDirection(initialState, targetState), shift) },
             label = "tab",
         ) { shown ->
@@ -711,4 +770,10 @@ private fun Modifier.roundedClip(radiusPx: () -> Float): Modifier = graphicsLaye
     val r = radiusPx()
     shape = if (r > 0f) RoundedCornerShape(r) else RectangleShape
     clip = true
+}
+
+/** The live positions of the scrolling page and the tabs, read when a tab is tapped. Not state: nothing redraws from it. */
+private class TabSpots {
+    var content: LayoutCoordinates? = null
+    var tabs: LayoutCoordinates? = null
 }
