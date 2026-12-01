@@ -10,6 +10,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ### Fixed
 - Recipe pictures are now kept on your phone, so they no longer disappear after a while, and older recipes get their pictures back where possible
+- The recipe page no longer turns see-through for a moment when you switch between ingredients and steps
 
 ## [0.7.1] - 2026-11-20
 
