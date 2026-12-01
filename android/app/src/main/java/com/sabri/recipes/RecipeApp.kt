@@ -11,6 +11,7 @@ import com.sabri.recipes.data.db.AppDatabase
 import com.sabri.recipes.data.local.YtDlp
 import com.sabri.recipes.data.remote.GeminiClient
 import com.sabri.recipes.work.Notifications
+import com.sabri.recipes.work.PictureSyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,5 +65,7 @@ class RecipeApp : Application() {
             runCatching { ytDlp.init() }
             ytDlp.autoUpdateIfDue()
         }
+        // Fetch the pictures of recipes that don't have one on the phone yet (needs internet, runs once).
+        appScope.launch { runCatching { PictureSyncWorker.enqueue(this@RecipeApp) } }
     }
 }
