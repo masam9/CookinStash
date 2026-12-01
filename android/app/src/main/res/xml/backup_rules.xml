@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and lower. Keep the encrypted API key out of backups (see SecretStore). -->
+<!-- Android 11 and lower. Keep the encrypted API key out of backups (see SecretStore), and the recipe
+     pictures too (see data_extraction_rules.xml; one rule set covers cloud and device transfer here). -->
 <full-backup-content>
     <exclude domain="sharedpref" path="secrets.xml" />
+    <exclude domain="file" path="pictures/" />
 </full-backup-content>
