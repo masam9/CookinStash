@@ -92,6 +92,8 @@ class GeminiClient(
     private val inlineMaxBytes: Long = INLINE_MAX_BYTES,
     /** Called when a retired model was replaced: (old model id, new model id). */
     private val onModelSwitched: (old: String, new: String) -> Unit = { _, _ -> },
+    /** Waits before trying a busy request again (see [BusyRetry]); the tests record it instead. */
+    private val retryWait: suspend (Long) -> Unit = { delay(it) },
 ) : RecipeAi {
 
     /**
@@ -211,14 +213,31 @@ class GeminiClient(
             .addPathSegments("v1beta/models")
             .addPathSegment("$modelName:generateContent")
             .build()
-        val requestBody = if (inline == null) {
-            AppJson.encodeToString(JsonObject.serializer(), body).toRequestBody(JSON)
-        } else {
-            InlineVideoBody(AppJson.encodeToString(JsonObject.serializer(), body), inline.first, inline.second)
+        val json = AppJson.encodeToString(JsonObject.serializer(), body)
+        // When Gemini is busy, the same request is sent again after a short wait, at most
+        // BusyRetry.MAX_ATTEMPTS times. Every other answer is thrown at once, like a busy one after
+        // the last attempt (with that answer's details).
+        var attempt = 1
+        while (true) {
+            // A fresh body for every attempt; InlineVideoBody reads the video file again when it's sent.
+            val requestBody = if (inline == null) json.toRequestBody(JSON) else InlineVideoBody(json, inline.first, inline.second)
+            val request = Request.Builder().url(url).header("x-goog-api-key", key).post(requestBody).build()
+            val response = execute(request)
+            if (response.isSuccessful) {
+                val text = response.use { resp -> resp.body?.string().orEmpty() }
+                return parseRecipe(text)
+            }
+            val failed = failure(response)
+            val wait = BusyRetry.waitBeforeRetry(failed.code, failed.body, attempt + 1)
+                ?: throw mapError(failed.code, failed.body, modelName)
+            attempt++
+            Log.w(
+                TAG,
+                "HTTP ${failed.code} ${googleError(failed.body).first.ifEmpty { "-" }}: busy, " +
+                    "trying again in $wait ms (attempt $attempt of ${BusyRetry.MAX_ATTEMPTS})",
+            )
+            retryWait(wait)
         }
-        val request = Request.Builder().url(url).header("x-goog-api-key", key).post(requestBody).build()
-        val text = call(request, modelName).use { resp -> resp.body?.string().orEmpty() }
-        return parseRecipe(text)
     }
 
     private fun parseRecipe(responseText: String): ExtractedRecipe {
@@ -302,7 +321,18 @@ class GeminiClient(
 
     /** Executes [request] and returns the successful response, or throws a mapped [ExtractException]. */
     private suspend fun call(request: Request, modelName: String = model()): Response {
-        val response = try {
+        val response = execute(request)
+        if (response.isSuccessful) return response
+        val failed = failure(response)
+        throw mapError(failed.code, failed.body, modelName)
+    }
+
+    /** A failed answer: its HTTP code and Google's error body. */
+    private class Failed(val code: Int, val body: String)
+
+    /** Executes [request] and returns the response, successful or not. A network error throws a mapped [ExtractException]. */
+    private suspend fun execute(request: Request): Response {
+        return try {
             withContext(Dispatchers.IO) { http.newCall(request).execute() }
         } catch (e: IOException) {
             // The exception text names the host at most; the key is only in a header and never in it.
@@ -315,12 +345,15 @@ class GeminiClient(
                 ExtractException("network", "Can't reach Gemini. Check your internet connection.", detail)
             }
         }
-        if (response.isSuccessful) return response
+    }
+
+    /** Reads and logs a failed [response]. */
+    private fun failure(response: Response): Failed {
         val body = response.use { it.body?.string().orEmpty() }
         // Only Google's answer is logged: never the key, the request headers or the request body.
         val (status, message) = googleError(body)
         Log.w(TAG, "HTTP ${response.code} ${status.ifEmpty { "-" }}: ${message.ifEmpty { "(no message)" }}")
-        throw mapError(response.code, body, modelName)
+        return Failed(response.code, body)
     }
 
     companion object {
