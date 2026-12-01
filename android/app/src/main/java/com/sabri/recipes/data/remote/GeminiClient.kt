@@ -399,6 +399,8 @@ class GeminiClient(
                 ("location" in msg || "not supported" in msg)
             fun error(errorCode: String, text: String) = ExtractException(errorCode, text, detail)
             return when {
+                code == 429 && BusyRetry.isDailyQuota(body) ->
+                    error("busy", "You've used up today's free Gemini requests. Try again tomorrow.")
                 code == 429 -> error("busy", "AI rate limit reached (free tier). Wait a minute and try again.")
                 code == 503 || status.equals("UNAVAILABLE", ignoreCase = true) ->
                     error("busy", "Gemini is overloaded right now. Try again in a moment.")
