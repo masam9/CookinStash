@@ -139,6 +139,7 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
     var confirmDelete by remember { mutableStateOf(false) }
     var pickCategories by remember { mutableStateOf(false) }
     val app = appContainer()
+    val savedPictures by app.pictures.saved.collectAsState()
     val reduce = LocalReduceMotion.current
     // Plain scrolling (not a lazy list), so the sheet can be given a minimum height: then it can
     // always be scrolled up over the whole picture and stays wherever it's left.
@@ -155,7 +156,10 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
             val viewport = maxHeight
             Box(Modifier.matchParentSize().then(opening.background).background(MaterialTheme.colorScheme.background))
 
-            val pictureUrl = item?.recipe?.thumbnailUrl ?: opening.origin?.pictureUrl
+            // Opened from a card: the picture exactly as the card showed it (link or saved file), for the
+            // whole visit, so going back flies the same picture. Otherwise the saved file, else the link.
+            val pictureUrl = opening.origin?.pictureUrl
+                ?: app.pictures.pictureModel(recipeId, item?.recipe?.thumbnailUrl, savedPictures)
             // Always drawn from this one place, so it stays the same picture once the recipe has loaded.
             if (pictureUrl != null) {
                 RecipePicture(
