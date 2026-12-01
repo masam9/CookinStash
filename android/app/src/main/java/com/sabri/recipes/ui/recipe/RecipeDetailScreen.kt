@@ -442,6 +442,10 @@ private fun RecipeSheet(
         val shift = with(LocalDensity.current) { ContentSwitch.ShiftDp.dp.roundToPx() }
         AnimatedContent(
             targetState = tab,
+            // The picture stays behind the sheet, and the rows (with their own backgrounds) slide and
+            // fade during the switch. This background doesn't animate, so the picture never shows
+            // through the tab content while it switches.
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background),
             transitionSpec = { ContentSwitch.transform(Motion.slideDirection(initialState, targetState), shift) },
             label = "tab",
         ) { shown ->
