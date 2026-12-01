@@ -441,6 +441,12 @@ fun LetterTile(title: String, modifier: Modifier = Modifier) {
  * [fullSize]: load the picture at its own size instead of the size it's first drawn at, and show the
  * card's smaller copy from memory until then (no fade). The recipe screen uses this: its picture is
  * first drawn at the card's size while it grows, and must stay sharp and keep its crop.
+ *
+ * [url] is a link or the saved file (`file://…`, see PictureStore.pictureModel). When it changes
+ * while the picture is on screen (the link becomes the saved file after an import or the picture
+ * sync), the picture shown so far stays up until the new one is there, and it doesn't fade in again.
+ * The memory cache key is always [url] itself, so the card and the recipe screen share one entry
+ * for files too, like they do for links.
  */
 @Composable
 fun RecipePicture(
@@ -452,6 +458,9 @@ fun RecipePicture(
     fullSize: Boolean = false,
 ) {
     var failed by remember(url) { mutableStateOf(false) }
+    // The last picture this spot showed, and its fade-in (only the first picture fades in).
+    var shown by remember { mutableStateOf<String?>(null) }
+    val appear = remember { mutableFloatStateOf(1f) }
     val clipped = modifier.clip(shape)
     if (url == null || failed) {
         LetterTile(title, clipped)
@@ -459,10 +468,16 @@ fun RecipePicture(
         val reduce = LocalReduceMotion.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
-        val appear = remember(url) { mutableFloatStateOf(1f) }
-        val model: Any = remember(url, fullSize) {
-            if (!fullSize) url
-            else ImageRequest.Builder(context).data(url).size(CoilSize.ORIGINAL).placeholderMemoryCacheKey(url).build()
+        val model: ImageRequest = remember(url, fullSize) {
+            // Until the new picture is there, show the one before it (link → saved file), or for the
+            // recipe screen the card's copy of the same picture.
+            val previous = shown?.takeIf { it != url }
+            ImageRequest.Builder(context)
+                .data(url)
+                .memoryCacheKey(url)
+                .apply { if (fullSize) size(CoilSize.ORIGINAL) }
+                .placeholderMemoryCacheKey(previous ?: url.takeIf { fullSize })
+                .build()
         }
         Box(clipped.background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(
@@ -472,7 +487,9 @@ fun RecipePicture(
                 alignment = Alignment.Center,
                 onSuccess = { state ->
                     onLoaded?.invoke()
-                    if (!fullSize && Motion.extras(reduce) && state.result.dataSource != DataSource.MEMORY_CACHE) {
+                    val first = shown == null
+                    shown = url
+                    if (first && !fullSize && Motion.extras(reduce) && state.result.dataSource != DataSource.MEMORY_CACHE) {
                         appear.floatValue = 0f
                         scope.launch {
                             animate(0f, 1f, animationSpec = Motion.tween(Motion.Dialog, Motion.Enter)) { v, _ -> appear.floatValue = v }

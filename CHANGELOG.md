@@ -5,6 +5,9 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Fixed
+- Recipe pictures are now kept on your phone, so they no longer disappear after a while, and older recipes get their pictures back where possible
+
 ## [0.7.1] - 2026-11-20
 
 ### Changed

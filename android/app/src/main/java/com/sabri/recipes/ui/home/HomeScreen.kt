@@ -175,6 +175,7 @@ fun HomeScreen(
     val recipes by vm.recipes.collectAsState()
     val compact by app.settings.homeCompact.collectAsState()
     val modelNotice by app.settings.modelSwitchNotice.collectAsState()
+    val savedPictures by app.pictures.saved.collectAsState()
     val reduce = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -397,6 +398,7 @@ fun HomeScreen(
                         ) {
                             RecipeCard(
                                 item = item,
+                                picture = app.pictures.pictureModel(id, item.recipe.thumbnailUrl, savedPictures),
                                 compact = compact,
                                 resize = resize,
                                 leaving = id in Leaving.recipes,
@@ -603,6 +605,7 @@ private fun rememberCardResize(compact: Boolean): CardResize {
 @Composable
 private fun RecipeCard(
     item: RecipeWithDetails,
+    picture: String?,
     compact: Boolean,
     resize: CardResize,
     leaving: Boolean,
@@ -615,7 +618,7 @@ private fun RecipeCard(
     val r = item.recipe
     val reduce = LocalReduceMotion.current
     val density = LocalDensity.current
-    var pictureLoaded by remember(r.thumbnailUrl) { mutableStateOf(false) }
+    var pictureLoaded by remember(picture) { mutableStateOf(false) }
     val pictureSpot = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val pictureShape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
     val corner = with(density) { (if (compact) 16.dp else 20.dp).toPx() }
@@ -647,12 +650,14 @@ private fun RecipeCard(
             }
             .clickable(role = Role.Button) {
                 val spot = pictureSpot[0]?.takeIf { it.isAttached }
-                val url = r.thumbnailUrl
+                // The picture as the card shows it right now (link or saved file), so the flying
+                // picture and the recipe screen use the very same one.
+                val url = picture
                 onClick(if (pictureLoaded && url != null && spot != null) PictureOrigin(url, spot.boundsInRoot(), corner) else null)
             },
     ) {
         RecipePicture(
-            url = r.thumbnailUrl,
+            url = picture,
             title = r.title,
             modifier = Modifier.fillMaxWidth()
                 .height(if (compact) 118.dp else 188.dp)

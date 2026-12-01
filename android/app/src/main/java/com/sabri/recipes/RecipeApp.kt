@@ -4,16 +4,19 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import com.sabri.recipes.data.LocalExtractor
+import com.sabri.recipes.data.PictureStore
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.db.AppDatabase
 import com.sabri.recipes.data.local.YtDlp
 import com.sabri.recipes.data.remote.GeminiClient
 import com.sabri.recipes.work.Notifications
+import com.sabri.recipes.work.PictureSyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Manual dependency container; screens grab what they need from here. */
 class RecipeApp : Application() {
@@ -35,7 +38,9 @@ class RecipeApp : Application() {
         )
     }
     val extractor by lazy { LocalExtractor(ytDlp, gemini, cacheDir) }
-    val repository by lazy { RecipeRepository(database, extractor) }
+    /** Recipe pictures kept on the phone, one file per recipe (see PictureStore). */
+    val pictures by lazy { PictureStore(File(filesDir, "pictures"), PictureStore.httpClient()) }
+    val repository by lazy { RecipeRepository(database, extractor, pictures) }
 
     @Volatile private var startedActivities = 0
 
@@ -60,5 +65,7 @@ class RecipeApp : Application() {
             runCatching { ytDlp.init() }
             ytDlp.autoUpdateIfDue()
         }
+        // Fetch the pictures of recipes that don't have one on the phone yet (needs internet, runs once).
+        appScope.launch { runCatching { PictureSyncWorker.enqueue(this@RecipeApp) } }
     }
 }

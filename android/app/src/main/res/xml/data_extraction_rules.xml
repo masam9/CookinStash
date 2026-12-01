@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+. Keep the encrypted API key out of cloud backups and device transfers (see SecretStore). -->
+<!-- Android 12+. Keep the encrypted API key out of cloud backups and device transfers (see SecretStore).
+     The recipe pictures stay out of the cloud backup only: it holds about 25 MB per app, and above that
+     nothing is backed up, not even the recipes. After a restore the picture sync downloads them again.
+     A device transfer takes them along. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="secrets.xml" />
+        <exclude domain="file" path="pictures/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="secrets.xml" />

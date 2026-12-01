@@ -35,6 +35,10 @@ interface RecipeDao {
     @Query("SELECT id FROM recipes WHERE sourceUrl = :url LIMIT 1")
     suspend fun findIdBySourceUrl(url: String): Long?
 
+    /** Where each recipe's picture can come from (for the picture sync). Read only. */
+    @Query("SELECT id, thumbnailUrl, sourceUrl FROM recipes")
+    suspend fun pictureSources(): List<PictureSource>
+
     @Insert
     suspend fun insertRecipe(recipe: RecipeEntity): Long
 
@@ -97,3 +101,6 @@ interface CategoryDao {
     @Delete
     suspend fun delete(category: CategoryEntity)
 }
+
+/** A recipe's id and the links its picture can come from. Not a table, just the result of [RecipeDao.pictureSources]. */
+data class PictureSource(val id: Long, val thumbnailUrl: String?, val sourceUrl: String?)
