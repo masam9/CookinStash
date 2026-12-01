@@ -3,6 +3,10 @@ package com.sabri.recipes.data.remote
 import com.sabri.recipes.data.model.AppJson
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.SourceContent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -41,14 +45,20 @@ class GeminiClientTest {
 
     private var model = "gemini-test"
     private val switches = mutableListOf<Pair<String, String>>()
+    // The waits before busy retries; recorded instead of waited.
+    private val waits = mutableListOf<Long>()
 
-    private fun client(inlineMaxBytes: Long = GeminiClient.INLINE_MAX_BYTES) = GeminiClient(
+    private fun client(
+        inlineMaxBytes: Long = GeminiClient.INLINE_MAX_BYTES,
+        retryWait: suspend (Long) -> Unit = { waits += it },
+    ) = GeminiClient(
         apiKey = { key },
         model = { model },
         baseUrl = server.url("/"),
         pollIntervalMs = 1,
         inlineMaxBytes = inlineMaxBytes,
         onModelSwitched = { old, new -> switches += old to new },
+        retryWait = retryWait,
     )
 
     private fun retired(name: String = "gemini-test") = MockResponse().setResponseCode(404).setBody(
@@ -267,7 +277,6 @@ class GeminiClientTest {
     @Test fun otherErrorsNeverTriggerTheFallback() = runBlocking {
         val errors = listOf(
             "llm_error" to MockResponse().setResponseCode(404).setBody("""{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}"""),
-            "busy" to MockResponse().setResponseCode(429).setBody("""{"error":{"code":429,"message":"Resource exhausted","status":"RESOURCE_EXHAUSTED"}}"""),
             "bad_api_key" to MockResponse().setResponseCode(400).setBody("""{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT"}}"""),
         )
         for ((code, response) in errors) {
@@ -275,6 +284,10 @@ class GeminiClientTest {
             expectCode(code) { client().extractFromText(src) }
         }
         assertEquals(errors.size, server.requestCount) // one request each: no model list, no retry
+        // Busy is tried 3 times (see the retry tests), but never looks for another model.
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":{"code":429,"message":"Resource exhausted","status":"RESOURCE_EXHAUSTED"}}""")) }
+        expectCode("busy") { client().extractFromText(src) }
+        assertEquals(errors.size + 3, server.requestCount)
         assertTrue(switches.isEmpty())
     }
 
@@ -358,12 +371,118 @@ class GeminiClientTest {
         expectCode("network") { c.extractFromText(src) }
     }
 
+    // ── trying again when busy ─────────────────────────────────────────────────
+
+    private fun busy503(n: Int = 1) = MockResponse().setResponseCode(503)
+        .setBody("""{"error":{"code":503,"message":"The model is overloaded ($n). Please try again later.","status":"UNAVAILABLE"}}""")
+
+    private fun busy429() = MockResponse().setResponseCode(429)
+        .setBody("""{"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}""")
+
+    private fun dailyQuota() = MockResponse().setResponseCode(429).setBody(
+        """{"error":{"code":429,"message":"You exceeded your current quota. Please retry in 4.2s.","status":"RESOURCE_EXHAUSTED",
+           "details":[
+             {"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaDimensions":{"model":"gemini-test"}}]},
+             {"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"4s"}]}}""",
+    )
+
+    @Test fun overloadedThenFineReturnsTheRecipe() = runBlocking {
+        server.enqueue(busy503())
+        server.enqueue(answer())
+        assertTrue(client().extractFromText(src).isRecipe)
+        assertEquals(2, server.requestCount)
+        assertEquals(listOf(2_000L), waits)
+    }
+
+    @Test fun rateLimitedTwiceThenFineReturnsTheRecipe() = runBlocking {
+        server.enqueue(busy429())
+        server.enqueue(busy429())
+        server.enqueue(answer())
+        assertTrue(client().extractFromText(src).isRecipe)
+        assertEquals(3, server.requestCount)
+        assertEquals(listOf(2_000L, 5_000L), waits)
+    }
+
+    @Test fun busyThreeTimesGivesUpWithTheLastAnswer() = runBlocking {
+        server.enqueue(busy503(1))
+        server.enqueue(busy503(2))
+        server.enqueue(busy503(3))
+        server.enqueue(answer()) // must never be asked for
+        try {
+            client().extractFromText(src)
+            fail("expected busy")
+        } catch (e: ExtractException) {
+            assertEquals("busy", e.code)
+            assertEquals("Gemini is overloaded right now. Try again in a moment.", e.message)
+            assertEquals("HTTP 503 · UNAVAILABLE · The model is overloaded (3). Please try again later.", e.detail)
+        }
+        assertEquals(3, server.requestCount)
+        assertEquals(listOf(2_000L, 5_000L), waits)
+    }
+
+    @Test fun usedUpDailyQuotaIsNotRetriedAndSaysSo() = runBlocking {
+        server.enqueue(dailyQuota())
+        server.enqueue(answer())
+        try {
+            client().extractFromText(src)
+            fail("expected busy")
+        } catch (e: ExtractException) {
+            assertEquals("busy", e.code)
+            assertEquals("You've used up today's free Gemini requests. Try again tomorrow.", e.message)
+            assertTrue(e.detail!!.startsWith("HTTP 429 · RESOURCE_EXHAUSTED · You exceeded your current quota"))
+        }
+        assertEquals(1, server.requestCount)
+        assertTrue(waits.isEmpty())
+    }
+
+    @Test fun keyAndModelErrorsAreNotRetried() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}"""))
+        expectCode("bad_api_key") { client().extractFromYoutube(src) }
+        assertEquals(1, server.requestCount)
+
+        server.enqueue(retired())
+        expectCode("bad_model") { client().extractFromYoutube(src) }
+        assertEquals(2, server.requestCount)
+        assertTrue(waits.isEmpty())
+    }
+
+    @Test fun anInlineVideoIsSentInFullAgain() = runBlocking {
+        val video = File.createTempFile("video", ".mp4").apply { writeBytes(ByteArray(1000) { (it * 7).toByte() }); deleteOnExit() }
+        server.enqueue(busy503())
+        server.enqueue(answer())
+        assertTrue(client().extractFromVideoFile(src, video).isRecipe)
+
+        val expected = Base64.getEncoder().encodeToString(video.readBytes())
+        repeat(2) {
+            val req = server.takeRequest()
+            val inline = req.json()["contents"]!!.jsonArray[0].jsonObject["parts"]!!.jsonArray[0].jsonObject["inlineData"]!!.jsonObject
+            assertEquals(expected, inline["data"]!!.jsonPrimitive.content)
+        }
+        assertEquals(listOf(2_000L), waits)
+    }
+
+    @Test fun cancellingDuringTheWaitSendsNothingMore() = runBlocking {
+        server.enqueue(busy503())
+        server.enqueue(answer())
+        val waiting = CompletableDeferred<Unit>()
+        val job = launch {
+            client(retryWait = { waiting.complete(Unit); awaitCancellation() }).extractFromText(src)
+        }
+        waiting.await()
+        job.cancelAndJoin()
+        assertTrue(job.isCancelled)
+        assertEquals(1, server.requestCount)
+    }
+
     private fun errorTest(code: Int, body: String, expected: String) {
         runBlocking { errorTestReturning(code, body, expected) }
     }
 
     private suspend fun errorTestReturning(code: Int, body: String, expected: String): ExtractException {
-        server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+        // A busy answer is tried 3 times; every attempt gets the same answer here.
+        repeat(if (expected == "busy") BusyRetry.MAX_ATTEMPTS else 1) {
+            server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+        }
         server.enqueue(modelList()) // a bad_model looks for a replacement; there is none here
         try {
             client().extractFromText(src)

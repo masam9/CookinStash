@@ -5,6 +5,9 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Changed
+- When Gemini is briefly busy, the app now tries again by itself instead of showing an error right away
+
 ### Fixed
 - Recipe pictures are now kept on your phone, so they no longer disappear after a while, and older recipes get their pictures back where possible
 
