@@ -1,5 +1,6 @@
 package com.sabri.recipes.data
 
+import android.util.Log
 import com.sabri.recipes.data.db.AppDatabase
 import com.sabri.recipes.data.db.CategoryEntity
 import com.sabri.recipes.data.db.IngredientEntity
@@ -9,11 +10,14 @@ import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.RecipeDto
 import com.sabri.recipes.domain.ImportStage
 import com.sabri.recipes.domain.UrlParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withTimeoutOrNull
 
 class RecipeRepository(
     private val db: AppDatabase,
     private val extractor: LocalExtractor,
+    private val pictures: PictureStore,
 ) {
     private val recipes = db.recipeDao()
     private val categories = db.categoryDao()
@@ -76,14 +80,22 @@ class RecipeRepository(
                 name = it.name, note = it.note?.takeIf(String::isNotBlank),
             )
         }
-        return recipes.insertFull(recipe, ingredients)
+        return saveThenKeepPicture(
+            insert = { recipes.insertFull(recipe, ingredients) },
+            thumbnail = dto.source?.thumbnail,
+            download = pictures::download,
+        )
     }
 
     suspend fun saveEdited(recipe: RecipeEntity, ingredients: List<IngredientEntity>): Long =
         if (recipe.id == 0L) recipes.insertFull(recipe, ingredients)
         else recipes.replaceFull(recipe, ingredients).let { recipe.id }
 
-    suspend fun delete(id: Long) = recipes.deleteRecipe(id)
+    /** Deletes the recipe, then its picture. A picture left behind is cleaned up by the next picture sync. */
+    suspend fun delete(id: Long) {
+        recipes.deleteRecipe(id)
+        pictures.delete(id)
+    }
     suspend fun setCategories(recipeId: Long, ids: Collection<Long>) = recipes.setCategories(recipeId, ids)
 
     suspend fun addCategory(name: String, emoji: String): Long =
@@ -91,4 +103,32 @@ class RecipeRepository(
 
     suspend fun updateCategory(c: CategoryEntity) = categories.update(c)
     suspend fun deleteCategory(c: CategoryEntity) = categories.delete(c)
+}
+
+private const val PICTURE_TIMEOUT_MS = 15_000L
+
+/**
+ * Inserts the recipe ([insert]), then keeps its picture on the phone if [thumbnail] is a web link.
+ * Returns the new id whatever happens with the picture: a failed or slow download (more than
+ * [timeoutMs]) never breaks the import, and the picture sync tries again later.
+ */
+internal suspend fun saveThenKeepPicture(
+    insert: suspend () -> Long,
+    thumbnail: String?,
+    download: suspend (id: Long, url: String) -> Boolean,
+    timeoutMs: Long = PICTURE_TIMEOUT_MS,
+): Long {
+    val id = insert()
+    if (thumbnail != null && PictureStore.isWebLink(thumbnail)) {
+        try {
+            if (withTimeoutOrNull(timeoutMs) { download(id, thumbnail) } == null) {
+                Log.w("Pictures", "picture $id: took too long, the picture sync tries again later")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Pictures", "picture $id: ${e.javaClass.simpleName}")
+        }
+    }
+    return id
 }
