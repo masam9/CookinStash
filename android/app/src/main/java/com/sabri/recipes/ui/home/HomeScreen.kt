@@ -109,6 +109,7 @@ import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.LocalScreenScope
 import com.sabri.recipes.ui.PictureOrigin
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.CategorySwitch
 import com.sabri.recipes.ui.components.ContentSwitch
 import com.sabri.recipes.ui.components.CookFab
 import com.sabri.recipes.ui.components.CookIcon
@@ -121,6 +122,7 @@ import com.sabri.recipes.ui.components.crossfadeSource
 import com.sabri.recipes.ui.components.dropIn
 import com.sabri.recipes.ui.components.fieldColors
 import com.sabri.recipes.ui.components.popIn
+import com.sabri.recipes.ui.components.preloadRecipePictures
 import com.sabri.recipes.ui.components.rememberListCrossfade
 import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.riseIn
@@ -160,6 +162,13 @@ class HomeViewModel(repo: RecipeRepository) : ViewModel() {
 
 private val SidePadding = 20.dp
 
+/** The height of a card's picture: big cards, and the compact grid. */
+private val CardPictureHeight = 188.dp
+private val CompactPictureHeight = 118.dp
+
+/** Switching category: the pictures of this many new rows are loaded into memory before they come in. */
+private const val PreloadRows = 3
+
 @Composable
 fun HomeScreen(
     onAdd: () -> Unit,
@@ -187,12 +196,15 @@ fun HomeScreen(
 
     val grid = rememberLazyGridState()
     val crossfade = rememberListCrossfade()
-    // Tapping a chip: the old cards slide out as a picture (the real ones are hidden meanwhile), and
-    // the new cards come in as new items (a new key generation), staggered, from the chip's side.
+    // Tapping a chip: the cards change row by row (CategorySwitch). The old rows slide out as bands of
+    // a picture (the real cards are hidden meanwhile), and the new cards come in as new items (a new
+    // key generation), each row right after the old row in its place has nearly gone. All timed from
+    // the tap (switchClock), also when the new list takes a moment to come from the database.
     var hideCards by remember { mutableStateOf(false) }
     var generation by rememberSaveable { mutableIntStateOf(0) }
     var enterDirection by remember { mutableIntStateOf(1) }
     val filterArrivals = remember { Arrivals() }
+    val switchClock = remember { SwitchClock() }
     // Switching between big cards and the grid: cards that only now come on screen rise in.
     val viewArrivals = remember { Arrivals() }
     var switchJob by remember { mutableStateOf<Job?>(null) }
@@ -252,16 +264,31 @@ fun HomeScreen(
                 crossfade.clear()
                 hideCards = false
                 if (wasRunning) repeat(2) { withFrameNanos { } }
-                if (!crossfade.capture(chipsBottom())) {
+                // The rows of cards on screen right now (cards with the same top are one row).
+                val cards = grid.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.startsWith("$generation:") == true }
+                val bands = CategorySwitch.bands(cards.map { it.offset.y to it.size.height })
+                if (!crossfade.capture(chipsBottom(), bands)) {
                     vm.selectedCategory.value = category
                     return@launch
                 }
                 hideCards = true
                 enterDirection = direction
+                switchClock.start()
                 vm.selectedCategory.value = category
                 val leaving = launch { crossfade.slideOut(direction, shift) }
-                // Wait for the new result (a database query), then let the new cards come in.
-                withTimeoutOrNull(Motion.Screen.toLong()) { vm.recipes.drop(1).first() }
+                // Wait for the new result (a database query).
+                val newList = withTimeoutOrNull(Motion.Screen.toLong()) { vm.recipes.drop(1).first() }
+                // Meanwhile, load the pictures of the first new rows into memory at the card's size, so
+                // each card has its picture in its first frame. Never past the first new row's start.
+                val pictureWidth = cards.firstOrNull()?.size?.width ?: 0
+                val pictureHeight = with(density) { (if (compact) CompactPictureHeight else CardPictureHeight).roundToPx() }
+                val untilFirstRow = CategorySwitch.newStart(0) - switchClock.elapsed()
+                if (newList != null && pictureWidth > 0 && untilFirstRow > 0) {
+                    val models = newList.take(PreloadRows * (if (compact) 2 else 1)).mapNotNull {
+                        app.pictures.pictureModel(it.recipe.id, it.recipe.thumbnailUrl, savedPictures)
+                    }
+                    withTimeoutOrNull(untilFirstRow.toLong()) { preloadRecipePictures(app, models, pictureWidth, pictureHeight) }
+                }
                 filterArrivals.start()
                 generation++
                 hideCards = false
@@ -380,6 +407,8 @@ fun HomeScreen(
                     else -> items(list, key = { "$generation:${it.recipe.id}" }) { item ->
                         val id = item.recipe.id
                         val fromFilter = remember { filterArrivals.claim() }
+                        // When this card was composed, after the tap: a row that's late starts at once.
+                        val composedAt = remember { switchClock.elapsed() }
                         val fromView = remember { viewArrivals.claim() }
                         val resize = rememberCardResize(compact)
                         val resizing by remember { derivedStateOf { resize.active } }
@@ -391,7 +420,8 @@ fun HomeScreen(
                                 // A card that's resizing is drawn above the ones that only arrive.
                                 .zIndex(if (resizing) 1f else 0f),
                             enter = if (fromFilter != null) {
-                                ContentSwitch.enter(enterDirection, shift, Motion.staggerDelay(fromFilter, reduce))
+                                // Its row: both cards of a row in the compact grid come in together.
+                                CategorySwitch.enter(enterDirection, shift, row = fromFilter / (if (compact) 2 else 1), composedAtMillis = composedAt)
                             } else EnterTransition.None,
                             exit = ExitTransition.None,
                             label = "card",
@@ -544,6 +574,18 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
+/** The moment a category switch started (the tap), to time everything from it. */
+private class SwitchClock {
+    private var startedAt = 0L
+
+    fun start() {
+        startedAt = SystemClock.uptimeMillis()
+    }
+
+    /** Milliseconds since [start]. */
+    fun elapsed(): Int = (SystemClock.uptimeMillis() - startedAt).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+}
+
 /**
  * After a chip is tapped or the view is switched, the cards composed right then arrive one after
  * another; cards scrolled into view later just show.
@@ -660,7 +702,7 @@ private fun RecipeCard(
             url = picture,
             title = r.title,
             modifier = Modifier.fillMaxWidth()
-                .height(if (compact) 118.dp else 188.dp)
+                .height(if (compact) CompactPictureHeight else CardPictureHeight)
                 .onSizeChanged {
                     resize.pictureSize[0] = it.width
                     resize.pictureSize[1] = it.height
