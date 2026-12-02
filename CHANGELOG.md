@@ -12,6 +12,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - Recipe pictures are now kept on your phone, so they no longer disappear after a while, and older recipes get their pictures back where possible
 - The recipe page no longer turns see-through for a moment when you switch between ingredients and steps
 - The recipe page no longer jumps up when you switch between ingredients and steps while scrolled down
+- Switching categories no longer makes the recipe cards blink, they now change gently one row after another
 
 ## [0.7.1] - 2026-11-20
 
