@@ -81,6 +81,24 @@ object Motion {
     /** Steps arriving one by one after switching to the Steps tab. Off: they arrive together. */
     const val StaggerSteps = true
 
+    // Switching category on Home: the cards change row by row (CategorySwitch in Animations.kt). All
+    // times count from the tap. A row is one line of the grid (one big card, or two compact ones).
+
+    /** One row starts this much later than the row above it… */
+    const val CategoryRowDelay = 70
+
+    /** …for at most this many rows; the rows below start together with the last of them. */
+    const val CategoryRows = 5
+
+    /** An old row slides 40 dp to the side and fades out over this long, linear. */
+    const val CategoryOut = 200
+
+    /** The new row starts this long after its old row started leaving (the old one is at 15 % then). */
+    const val CategoryInDelay = 170
+
+    /** A new row slides in from the chip's side and fades in over this long, with the [Enter] easing. */
+    const val CategoryIn = 300
+
     /** How far a screen slides in the shared axis transition, in dp. */
     const val ScreenSlideDp = 30
 
