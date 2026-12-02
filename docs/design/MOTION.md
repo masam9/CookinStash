@@ -48,6 +48,9 @@ nothing grows out of a button like an app launching.
 | `Motion.Standard` | cubic-bezier(0.2, 0, 0, 1) | Something moving from A to B on screen |
 | `Motion.Pop` | spring, damping 0.5, medium stiffness | The small bounce on a check, a selected circle, a finished stage |
 | `Motion.Stagger` | 25 ms per item, at most 5 items | Items arriving one after another (steps, rolling amounts) |
+| `Motion.CategoryRowDelay`, `CategoryRows` | 70 ms per row, at most 5 rows | The rows of cards changing one after another when a category chip is tapped |
+| `Motion.CategoryOut` | 200 ms, linear | An old row of cards sliding out and fading |
+| `Motion.CategoryInDelay`, `CategoryIn` | 170 ms, then 300 ms with Enter | A new row of cards coming in, after the old row in its place has nearly gone |
 | `Motion.PressScale` | 96 % | How far a pressed button squishes |
 | `Motion.ScreenSlideDp` | 30 dp | How far screens slide in the shared axis |
 | `Motion.FabScrollDp` | 48 dp | How far to scroll before the "Add recipe" button changes |
@@ -61,7 +64,7 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Opening a recipe from Home | Creative | The picture grows from the card into the recipe's header (same centered crop, only bounds and corners change). Home fades out in the first 100 ms while the sheet already fades in, moving up with the picture's bottom edge, always above it with its rounded top; the top buttons fade in at the end. 400 ms, one movement. Going back: the top buttons fade out, the sheet slides straight down off the screen (250 ms), the picture shrinks back into its card (350 ms), and Home is behind it the whole time; the card's own picture shows the moment the flying one lands. Swipe back plays the same once the gesture is done. No picture, or not loaded yet: the shared axis. |
 | Settings, Categories, Add, Edit (and every other screen change) | **Simple** | Shared axis X: the new screen slides in from 30 dp to the right while fading in, the old one slides 30 dp to the left while fading out, 300 ms. Back is the reverse. |
 | Dialogs and menus | **Simple** | Fade in plus scale from 95 %, 200 ms. Out in 150 ms. |
-| Filtering by category | Creative | The same motion as Ingredients ↔ Steps (`ContentSwitch`): the old list slides out to one side and is gone in 100 ms, the new one slides in from the side of the tapped chip, the cards arriving one after another. Old and new are never blended. Typing in the search field filters without it. The chip spreads its honey color and pops its check. |
+| Filtering by category | Creative | Row by row (`CategorySwitch`). A row is one big card, or both cards of a row in the grid. Each old row slides 40 dp to the side and fades out (linear, 200 ms); 170 ms after it started, when it's at 15 %, the new row slides in from the side of the tapped chip and fades in (300 ms, Enter). The next row starts 70 ms later, at most 5 rows apart. So rows above already show the new cards while rows below still show the old ones: the list is never empty, and old and new are never both clearly visible in one place. Timed from the tap, also when the new list takes a moment. The first rows' pictures are loaded before they come in, so a card never shows a grey box. Not the recipe tabs' `ContentSwitch` timing: there the old content is gone before the new one starts, which can't be seen with text but blinks with big pictures. Typing in the search field filters without it. The chip spreads its honey color and pops its check. |
 | Big cards ↔ grid | Creative | Each card shrinks or grows and moves to its new place (400 ms), fully visible the whole time. Its text fades out in the first 80 ms and back in during the last 120 ms. Cards that only now come on screen rise in staggered. No fade of the whole list. |
 | Light/dark mode and app color | Creative | The whole app switches underneath, and the old screen shrinks away through a circle that grows from the tapped circle or segment (400 ms, soft edge), covering everything including the status and navigation bars. One circle at a time. Nothing animates its own color meanwhile. |
 | Deleting a recipe or category | **Simple** | Shrinks to 90 % and fades, 200 ms; the rest slides up. |
@@ -74,7 +77,7 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Errors (cards, helper lines under fields) | **Smooth** | The card slides down calmly and pushes the content; it leaves by fading and closing the gap. |
 | Category chip | Creative | The honey color spreads from the middle, the check mark pops. |
 | Color circles in Settings | Creative | The ring and the check pop. |
-| Segmented controls (Ingredients/Steps, Mode) | Creative | The thumb stretches while it slides. Ingredients/Steps content switches with `ContentSwitch` (like the category chips), the steps arrive staggered. |
+| Segmented controls (Ingredients/Steps, Mode) | Creative | The thumb stretches while it slides. Ingredients/Steps content switches with `ContentSwitch`, the steps arrive staggered. |
 | Numbers changing (servings, amounts) | Creative | Roll like a counter: up when the number grows, down when it shrinks, rows staggered. |
 | Waiting (link import) | Creative | The fried egg from the app icon wobbles; the yolk and white grow with each real stage; each stage mark pops. |
 | Waiting (pasted text, other short waits) | Creative | The egg wobbles without growing, instead of a spinner. |

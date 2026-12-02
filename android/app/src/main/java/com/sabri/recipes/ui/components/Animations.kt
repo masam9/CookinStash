@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
+import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -337,8 +338,8 @@ fun CookTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
 // ── Switching content sideways ────────────────────────────────────────────────────────────────────
 
 /**
- * One motion for switching what a part of a screen shows: Ingredients ↔ Steps on the recipe screen
- * and the recipe list when a category chip is tapped. The old content slides out the other way and
+ * One motion for switching what a part of a screen shows: Ingredients ↔ Steps on the recipe screen.
+ * (Home's category switch has its own row-by-row timing, [CategorySwitch].) The old content slides out the other way and
  * is gone after [Motion.Fade]; only then the new content slides in from [ShiftDp] on the side of the
  * tapped tab or chip and fades in. So the two are never blended. Items in the new content can arrive
  * one after another ([item], [enter] with a delay).
@@ -382,37 +383,103 @@ object ContentSwitch {
 }
 
 /**
+ * Switching category on Home: the cards change row by row. The old row slides 40 dp to the side and
+ * fades out (linear); the new row comes in from the chip's side and fades in a moment later, when the
+ * old one has almost gone. Each row starts [Motion.CategoryRowDelay] after the row above it. So while
+ * one row swaps, the rows above already show the new cards and the rows below still the old ones: the
+ * list is never empty, and old and new are never both clearly visible in the same place.
+ *
+ * Not [ContentSwitch]'s timing: its old content is gone before the new one starts, which can't be
+ * seen with text (the recipe tabs) but shows as a blink with big pictures.
+ */
+object CategorySwitch {
+    /** One row of cards on screen when the switch started (px in the list): where its old picture is. */
+    data class Band(val top: Float, val bottom: Float)
+
+    /** The old and the new cards of a row at one moment: x offsets (px) and opacities. */
+    data class RowState(val oldX: Float, val oldAlpha: Float, val newX: Float, val newAlpha: Float)
+
+    /** When row [row] (0 = the first one on screen) starts leaving, after the tap. */
+    fun oldStart(row: Int): Int = min(row.coerceAtLeast(0), Motion.CategoryRows - 1) * Motion.CategoryRowDelay
+
+    /** When the new cards of row [row] start coming in, after the tap. */
+    fun newStart(row: Int): Int = oldStart(row) + Motion.CategoryInDelay
+
+    /** When the last of [rows] old rows has gone. */
+    fun oldDone(rows: Int): Int = oldStart(rows - 1) + Motion.CategoryOut
+
+    /** When the last of [rows] new rows has fully arrived. */
+    fun settled(rows: Int): Int = newStart(rows - 1) + Motion.CategoryIn
+
+    /**
+     * Row [row] at [elapsedMillis] after the tap. [composedAtMillis]: when the row's new cards were
+     * composed (they wait for the database); a row composed after its start time starts right then.
+     */
+    fun rowAt(elapsedMillis: Float, row: Int, direction: Int, shiftPx: Int, composedAtMillis: Float = 0f): RowState {
+        val out = ((elapsedMillis - oldStart(row)) / Motion.CategoryOut).coerceIn(0f, 1f)
+        val inStart = max(newStart(row).toFloat(), composedAtMillis)
+        val incoming = Motion.Enter.transform(((elapsedMillis - inStart) / Motion.CategoryIn).coerceIn(0f, 1f))
+        return RowState(
+            oldX = -direction * shiftPx * out,
+            oldAlpha = 1f - out,
+            newX = direction * shiftPx * (1f - incoming),
+            newAlpha = incoming,
+        )
+    }
+
+    /** How long new cards composed [composedAtMillis] after the tap wait before coming in (never negative). */
+    fun newDelay(row: Int, composedAtMillis: Int): Int = (newStart(row) - composedAtMillis).coerceAtLeast(0)
+
+    /** The new cards of row [row], composed [composedAtMillis] after the tap: the same timing as [rowAt]. */
+    fun enter(direction: Int, shiftPx: Int, row: Int, composedAtMillis: Int): EnterTransition {
+        val delay = newDelay(row, composedAtMillis)
+        return slideInHorizontally(Motion.tween(Motion.CategoryIn, Motion.Enter, delay)) { direction * shiftPx } +
+            fadeIn(Motion.tween(Motion.CategoryIn, Motion.Enter, delay))
+    }
+
+    /** The rows of cards from their top (y) and height (px): cards with the same top are one row. Top to bottom. */
+    fun bands(cards: List<Pair<Int, Int>>): List<Band> =
+        cards.groupBy({ it.first }, { it.first + it.second })
+            .map { (top, bottoms) -> Band(top.toFloat(), bottoms.max().toFloat()) }
+            .sortedBy { it.top }
+}
+
+/**
  * A picture of a list, for sliding its old content out after the list has already changed (a lazy
- * list can't keep its old items). [capture] takes the picture; [slideOut] moves it out exactly like
- * [ContentSwitch.exit]. Attach with [crossfadeSource].
+ * list can't keep its old items). [capture] takes the picture and the rows of cards in it;
+ * [slideOut] moves the rows out one after another, as in [CategorySwitch]. Attach with [crossfadeSource].
  */
 @Stable
 class ListCrossfade internal constructor(internal val layer: GraphicsLayer) {
     internal var image by mutableStateOf<ImageBitmap?>(null)
     internal var clipTop by mutableFloatStateOf(0f)
-    internal var offsetX by mutableFloatStateOf(0f)
-    internal var alpha by mutableFloatStateOf(1f)
+    internal var bands: List<CategorySwitch.Band> = emptyList()
+    internal var elapsed by mutableFloatStateOf(0f)
+    internal var direction = 1
+    internal var shiftPx = 0
 
-    /** Pictures the list as it is now; only what's below [top] (px) will move. False if that failed. */
-    suspend fun capture(top: Float = 0f): Boolean {
+    /**
+     * Pictures the list as it is now. Only what's below [top] (px) moves, in [bands] (the rows of cards
+     * on screen; when there are none, everything below [top] as one row). False if that failed.
+     */
+    suspend fun capture(top: Float = 0f, bands: List<CategorySwitch.Band> = emptyList()): Boolean {
         val shot = runCatching { layer.toImageBitmap() }.getOrNull() ?: return false
         clipTop = top
-        offsetX = 0f
-        alpha = 1f
+        this.bands = bands
+        elapsed = 0f
         image = shot
         return true
     }
 
-    /** Slides the picture out like [ContentSwitch.exit] toward the side away from [direction], then drops it. */
+    /** Slides the rows out toward the side away from [direction], row by row, then drops the picture. */
     suspend fun slideOut(direction: Int, shiftPx: Int) {
         val shot = image ?: return
+        this.direction = direction
+        this.shiftPx = shiftPx
         try {
+            val done = CategorySwitch.oldDone(bands.size.coerceAtLeast(1)).toFloat()
             val time = Animatable(0f)
-            time.animateTo(ContentSwitch.OutSlideMillis.toFloat(), Motion.tween(ContentSwitch.OutSlideMillis, LinearEasing)) {
-                val (x, a) = ContentSwitch.exitAt(value, direction, shiftPx)
-                offsetX = x
-                alpha = a
-            }
+            time.animateTo(done, Motion.tween(done.toInt(), LinearEasing)) { elapsed = value }
         } finally {
             if (image === shot) image = null
         }
@@ -432,12 +499,23 @@ fun rememberListCrossfade(): ListCrossfade {
     return remember(layer) { ListCrossfade(layer) }
 }
 
-/** Records what's drawn (for the next [ListCrossfade.capture]) and draws the leaving picture on top. */
+/**
+ * Records what's drawn (for the next [ListCrossfade.capture]) and draws the leaving rows on top: the
+ * picture once per row, clipped to that row, with the row's own offset and opacity. The gaps between
+ * rows are background anyway.
+ */
 fun Modifier.crossfadeSource(crossfade: ListCrossfade): Modifier = drawWithContent {
     crossfade.layer.record { this@drawWithContent.drawContent() }
     drawLayer(crossfade.layer)
     val shot = crossfade.image ?: return@drawWithContent
-    clipRect(top = crossfade.clipTop) {
-        translate(left = crossfade.offsetX) { drawImage(shot, alpha = crossfade.alpha) }
+    val top = crossfade.clipTop
+    val bands = crossfade.bands.ifEmpty { listOf(CategorySwitch.Band(top, size.height)) }
+    bands.forEachIndexed { row, band ->
+        val state = CategorySwitch.rowAt(crossfade.elapsed, row, crossfade.direction, crossfade.shiftPx)
+        val bandTop = max(band.top, top)
+        if (state.oldAlpha <= 0f || band.bottom <= bandTop) return@forEachIndexed
+        clipRect(top = bandTop, bottom = band.bottom) {
+            translate(left = state.oldX) { drawImage(shot, alpha = state.oldAlpha) }
+        }
     }
 }

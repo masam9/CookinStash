@@ -1,5 +1,6 @@
 package com.sabri.recipes.ui.components
 
+import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -89,7 +90,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.decode.DataSource
+import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import coil.size.Size as CoilSize
 import com.sabri.recipes.R
 import com.sabri.recipes.ui.theme.LocalReduceMotion
@@ -98,6 +103,9 @@ import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.letterTile
 import com.sabri.recipes.ui.theme.mainButton
 import kotlin.math.roundToInt
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 // Shared pieces of the "Cookbook" look (docs/design/cookbook). Screens use these instead of
@@ -447,6 +455,10 @@ fun LetterTile(title: String, modifier: Modifier = Modifier) {
  * sync), the picture shown so far stays up until the new one is there, and it doesn't fade in again.
  * The memory cache key is always [url] itself, so the card and the recipe screen share one entry
  * for files too, like they do for links.
+ *
+ * A picture that's already in the memory cache (for example loaded by [preloadRecipePictures]) is
+ * drawn in the very first frame, as the placeholder until the request itself is done, and doesn't
+ * fade in.
  */
 @Composable
 fun RecipePicture(
@@ -468,15 +480,18 @@ fun RecipePicture(
         val reduce = LocalReduceMotion.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
+        // Already in memory: drawn from the first frame (see the placeholder below), so no fade-in.
+        val inMemory = remember(url) { context.imageLoader.memoryCache?.get(MemoryCache.Key(url)) != null }
         val model: ImageRequest = remember(url, fullSize) {
-            // Until the new picture is there, show the one before it (link → saved file), or for the
-            // recipe screen the card's copy of the same picture.
+            // Until the new picture is there, show the one before it (link → saved file), or the copy of
+            // the same picture that's already in memory (the card's copy, for the recipe screen). Coil
+            // shows this placeholder before it even knows the size, so it's there in the first frame.
             val previous = shown?.takeIf { it != url }
             ImageRequest.Builder(context)
                 .data(url)
                 .memoryCacheKey(url)
                 .apply { if (fullSize) size(CoilSize.ORIGINAL) }
-                .placeholderMemoryCacheKey(previous ?: url.takeIf { fullSize })
+                .placeholderMemoryCacheKey(previous ?: url)
                 .build()
         }
         Box(clipped.background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -489,7 +504,7 @@ fun RecipePicture(
                     onLoaded?.invoke()
                     val first = shown == null
                     shown = url
-                    if (first && !fullSize && Motion.extras(reduce) && state.result.dataSource != DataSource.MEMORY_CACHE) {
+                    if (first && !inMemory && !fullSize && Motion.extras(reduce) && state.result.dataSource != DataSource.MEMORY_CACHE) {
                         appear.floatValue = 0f
                         scope.launch {
                             animate(0f, 1f, animationSpec = Motion.tween(Motion.Dialog, Motion.Enter)) { v, _ -> appear.floatValue = v }
@@ -500,6 +515,33 @@ fun RecipePicture(
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = appear.floatValue },
             )
         }
+    }
+}
+
+/**
+ * Loads recipe pictures into Coil's memory cache at the size a card shows them ([width] × [height] px,
+ * cropped), under the same key [RecipePicture] uses (the model string itself). A card that's composed
+ * afterwards draws its picture in its first frame. Failures are ignored: the card just loads it itself.
+ */
+suspend fun preloadRecipePictures(context: Context, models: List<String>, width: Int, height: Int) {
+    if (width <= 0 || height <= 0) return
+    val loader = context.imageLoader
+    coroutineScope {
+        models.distinct().map { model ->
+            async {
+                runCatching {
+                    loader.execute(
+                        ImageRequest.Builder(context)
+                            .data(model)
+                            .memoryCacheKey(model)
+                            .size(width, height)
+                            .scale(Scale.FILL)
+                            .precision(Precision.INEXACT)
+                            .build(),
+                    )
+                }
+            }
+        }.awaitAll()
     }
 }
 
