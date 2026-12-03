@@ -198,6 +198,56 @@ class MotionTest {
         assertEquals(1540f, RecipeOpening.closingSheetOffset(1f, 2400f, 860f), 0.001f)
     }
 
+    // ── Opening, the mirror of going back ─────────────────────────────────────
+
+    @Test
+    fun openingSheetSlidesUpFromBelowTheScreen() {
+        // Screen 2400 px tall, the sheet rests with its top at 864 px (320 dp - 32 dp at 3x).
+        assertEquals(1536f, RecipeOpening.openingSheetOffset(0f, 2400f, 864f), 0.001f)
+        assertEquals(768f, RecipeOpening.openingSheetOffset(0.5f, 2400f, 864f), 0.001f)
+        assertEquals(0f, RecipeOpening.openingSheetOffset(1f, 2400f, 864f), 0.001f)
+        // Only ever moving up while the opening runs.
+        var last = Float.MAX_VALUE
+        for (step in 0..100) {
+            val offset = RecipeOpening.openingSheetOffset(Motion.Gentle.transform(step / 100f), 2400f, 864f)
+            assertTrue("step $step", offset <= last)
+            last = offset
+        }
+    }
+
+    @Test
+    fun openingSheetNeverCoversMoreOfThePictureThanTheOverlap() {
+        val screen = 2400f
+        val overlap = 96f
+        val sheetTop = header.bottom - overlap
+        // Cards near the top, in the middle and near the bottom of the screen.
+        val cards = listOf(
+            Rect(60f, 120f, 1020f, 684f),
+            Rect(60f, 900f, 1020f, 1464f),
+            Rect(60f, 1800f, 1020f, 2364f),
+            Rect(540f, 2000f, 1020f, 2354f), // a compact card in the right column
+        )
+        for (card in cards) for (step in 0..400) {
+            // Picture and sheet share the curve and the time, so they get the same progress.
+            val p = Motion.Gentle.transform(step / 400f)
+            val pictureBottom = RecipeOpening.picture(card, header, p).bottom
+            val sheetTopOnScreen = sheetTop + RecipeOpening.openingSheetOffset(p, screen, sheetTop)
+            assertTrue("card $card at $step ms: sheet $sheetTopOnScreen, picture $pictureBottom", sheetTopOnScreen >= pictureBottom - overlap - 0.01f)
+        }
+    }
+
+    @Test
+    fun theGentleCurveStartsSlowlyAndEndsSlowly() {
+        assertEquals(0f, Motion.Gentle.transform(0f), 0.0001f)
+        assertTrue(Motion.Gentle.transform(0.1f) < 0.1f)
+        assertTrue(Motion.Gentle.transform(0.1f) < Motion.Enter.transform(0.1f) / 2)
+        assertTrue(Motion.Gentle.transform(0.5f) in 0.4f..0.85f)
+        assertTrue(1f - Motion.Gentle.transform(0.9f) < 0.1f) // and settles gently
+        assertEquals(1f, Motion.Gentle.transform(1f), 0.0001f)
+        // The opening's picture no longer does most of its growing in the first 50 ms of 400.
+        assertTrue(Motion.Gentle.transform(50f / Motion.RecipeOpen) < 0.1f)
+    }
+
     @Test
     fun closingSheetDoesNotFollowThePicture() {
         // The sheet only depends on how far it has dropped and where it started, never on where
