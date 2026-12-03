@@ -13,6 +13,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - The recipe page no longer turns see-through for a moment when you switch between ingredients and steps
 - The recipe page no longer jumps up when you switch between ingredients and steps while scrolled down
 - Switching categories no longer makes the recipe cards blink, they now change gently one row after another
+- Opening a recipe is now as smooth as going back: the picture grows evenly and the page slides up
 
 ## [0.7.1] - 2026-11-20
 
