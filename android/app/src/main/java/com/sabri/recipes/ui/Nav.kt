@@ -114,7 +114,9 @@ fun AppNavHost(launch: LaunchRequest?, onLaunchHandled: () -> Unit) {
                 else slideInHorizontally(move) { slide } + fadeInNew
             },
             exitTransition = {
-                if (fromPicture(targetState, initialState)) fadeOutOld
+                // Opening a recipe from its picture: Home stays fully visible behind it until the opening
+                // is done, the mirror of going back (popExitTransition below).
+                if (fromPicture(targetState, initialState)) ExitTransition.KeepUntilTransitionsFinished
                 else slideOutHorizontally(move) { -slide } + fadeOutOld
             },
             popEnterTransition = {

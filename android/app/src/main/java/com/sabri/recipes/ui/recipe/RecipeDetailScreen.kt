@@ -122,6 +122,7 @@ import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.RecipeOpening
 import com.sabri.recipes.ui.theme.stepText
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -341,10 +342,11 @@ private fun rememberOpeningMotion(recipeId: Long, scroll: ScrollState): OpeningM
         delay(Motion.RecipeOpen.toLong())
         arrived = true
     }
-    // The picture: grows out of the card when opening (400 ms), shrinks back into it when going back (350 ms).
+    // The picture: grows out of the card when opening (400 ms, the gentle in-and-out curve, so the
+    // growth is spread evenly), shrinks back into it when going back (350 ms).
     val progress = screen.transition.animateFloat(
         {
-            if (targetState == EnterExitState.Visible) Motion.tween(Motion.RecipeOpen, Motion.Enter)
+            if (targetState == EnterExitState.Visible) Motion.tween(Motion.RecipeOpen, Motion.Gentle)
             else Motion.tween(Motion.RecipeClose, Motion.Standard)
         },
         label = "open",
@@ -368,11 +370,16 @@ private fun rememberOpeningMotion(recipeId: Long, scroll: ScrollState): OpeningM
     return with(screen) {
         OpeningMotion(
             origin = origin,
-            // Going back, the background fades right away, so Home is behind the recipe from the start.
-            background = Modifier.animateEnterExit(
-                enter = if (enter) fadeIn(Motion.tween(fade)) else EnterTransition.None,
-                exit = if (exit) fadeOut(Motion.tween(Motion.Short, Motion.Exit)) else ExitTransition.None,
-            ),
+            // Opening, the mirror of going back: Home stays visible behind the recipe (Nav.kt keeps it),
+            // and the background only switches on in the frame the picture has fully grown, the same
+            // frame the opening ends and Home goes. Going back, it fades right away, so Home is behind
+            // the recipe from the start. Turning around during the opening, it stays off.
+            background = Modifier
+                .graphicsLayer { alpha = if (enter && progress.value < 1f) 0f else 1f }
+                .animateEnterExit(
+                    enter = EnterTransition.None,
+                    exit = if (exit) fadeOut(Motion.tween(Motion.Short, Motion.Exit)) else ExitTransition.None,
+                ),
             picture = Modifier
                 .layout { measurable, constraints ->
                     val full = Rect(0f, 0f, constraints.maxWidth.toFloat(), pictureHeight)
@@ -383,21 +390,22 @@ private fun rememberOpeningMotion(recipeId: Long, scroll: ScrollState): OpeningM
                     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }
                 }
                 .roundedClip { RecipeOpening.corner(origin.cornerPx, progress.value) },
+            // Never fades, both ways: it slides as one opaque piece.
             sheet = Modifier
                 .graphicsLayer {
+                    val top = sheetTop - scroll.value
+                    // Opening: up from just below the screen, on the picture's curve and time, so the two
+                    // arrive together.
+                    val opening = RecipeOpening.openingSheetOffset(progress.value, size.height, top)
                     translationY = if (screen.transition.targetState == EnterExitState.PostExit && exit) {
-                        RecipeOpening.closingSheetOffset(drop.value, size.height, sheetTop - scroll.value)
+                        // Going back: straight down. Turned around before the opening was done: from
+                        // wherever it was, never jumping up first.
+                        val closing = RecipeOpening.closingSheetOffset(drop.value, size.height, top)
+                        if (enter) max(opening, closing) else closing
                     } else {
-                        // Opening: the sheet sits on the growing picture's bottom edge.
-                        RecipeOpening.sheetOffset(origin.bounds, Rect(0f, 0f, size.width, pictureHeight), progress.value)
+                        opening
                     }
-                }
-                // Opening: it starts fading in while Home fades out, so there's never only the
-                // picture on an empty screen. Going back: no fade, it slides away.
-                .animateEnterExit(
-                    enter = if (enter) fadeIn(Motion.tween(Motion.Short, Motion.Enter)) else EnterTransition.None,
-                    exit = ExitTransition.None,
-                ),
+                },
             buttons = Modifier.animateEnterExit(
                 enter = if (enter) fadeIn(Motion.tween(fade, delayMillis = Motion.RecipeOpen - fade)) else EnterTransition.None,
                 exit = if (exit) fadeOut(Motion.tween(fade)) else ExitTransition.None,
