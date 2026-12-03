@@ -5,6 +5,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-03
+
 ### Changed
 - When Gemini is briefly busy, the app now tries again by itself instead of showing an error right away
 
@@ -14,6 +16,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - The recipe page no longer jumps up when you switch between ingredients and steps while scrolled down
 - Switching categories no longer makes the recipe cards blink, they now change gently one row after another
 - Opening a recipe is now as smooth as going back: the picture grows evenly and the page slides up
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.7.1...v0.7.2
 
 ## [0.7.1] - 2026-11-20
 
