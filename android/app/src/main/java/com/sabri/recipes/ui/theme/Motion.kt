@@ -66,6 +66,13 @@ object Motion {
     /** Something moving from A to B on screen. */
     val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
+    /**
+     * An ease-in-out: slow start, faster middle, slow end. For opening a recipe from its
+     * picture, so the picture's growth and the sheet sliding up are spread evenly over the whole time
+     * instead of mostly happening in the first frames.
+     */
+    val Gentle = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
     /** One slow shape change of the egg while the app waits (a loop, so it may be longer than [Screen]). */
     const val Wobble = 1600
 
@@ -255,6 +262,15 @@ object RecipeOpening {
      */
     fun closingSheetOffset(drop: Float, screenHeight: Float, sheetTop: Float): Float =
         drop.coerceIn(0f, 1f) * (screenHeight - sheetTop.coerceAtLeast(0f)).coerceAtLeast(0f)
+
+    /**
+     * Opening, the mirror of [closingSheetOffset]: how far the sheet is still below its place, for
+     * [progress] 0 (just off the bottom of a screen [screenHeight] tall) to 1 (in place). [sheetTop] is
+     * where its top rests on screen. It moves on the same curve as the picture, so it never covers
+     * more of the growing picture than the usual overlap.
+     */
+    fun openingSheetOffset(progress: Float, screenHeight: Float, sheetTop: Float): Float =
+        (1f - progress.coerceIn(0f, 1f)) * (screenHeight - sheetTop.coerceAtLeast(0f)).coerceAtLeast(0f)
 
     /** The picture's corner radius: the card's at 0, square at 1. */
     fun corner(fromRadius: Float, progress: Float): Float = lerpF(fromRadius, 0f, progress)
