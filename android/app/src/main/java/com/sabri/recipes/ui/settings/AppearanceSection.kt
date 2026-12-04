@@ -56,7 +56,6 @@ import com.sabri.recipes.ui.theme.LocalAppDarkTheme
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.appColorScheme
-import com.sabri.recipes.ui.theme.wallpaperColorsSupported
 
 private const val PerRow = 5
 
@@ -96,9 +95,7 @@ fun AppearanceSection(color: AppColor, mode: AppMode, onColor: (AppColor) -> Uni
         )
 
         GroupLabel("Color")
-        // Wallpaper colors only exist from Android 12 on; below that the option isn't shown.
-        val colors = AppColor.entries.filter { it != AppColor.WALLPAPER || wallpaperColorsSupported }
-        ColorGrid(colors, selected = color, onSelect = { option, from -> if (option != color) change(from) { onColor(option) } })
+        ColorGrid(AppColor.entries, selected = color, onSelect = { option, from -> if (option != color) change(from) { onColor(option) } })
         Text(color.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.sabri.recipes"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 35
         versionCode = 11
         versionName = "0.7.2"

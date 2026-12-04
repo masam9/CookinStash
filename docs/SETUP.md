@@ -31,7 +31,7 @@ no recipe server any more (the old Python server is in the git history at tag `v
 | **Git** | Downloads the code | `git --version` |
 | **Java JDK 17 or 21** | Builds the Android app | `java -version` |
 | **Android SDK** | Builds the Android app | Comes with Android Studio |
-| A **64-bit Android phone** (Android 8.0+, arm64) and a **USB cable**, *or* an x86_64 emulator | To run the app | n/a |
+| A **64-bit Android phone** (Android 12+, arm64) and a **USB cable**, *or* an x86_64 emulator | To run the app | n/a |
 | A **Google account** | For the free Gemini API key | n/a |
 
 > **Terminal** = the text window where you type commands. On macOS: *Terminal* app. On Windows:

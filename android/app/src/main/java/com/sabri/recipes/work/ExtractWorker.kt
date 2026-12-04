@@ -2,7 +2,6 @@ package com.sabri.recipes.work
 
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -38,11 +37,7 @@ class ExtractWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     private fun foregroundInfo(): ForegroundInfo {
         val notification = Notifications.progress(applicationContext)
         val id = Notifications.progressId(workName)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(id, notification)
-        }
+        return ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
 
     override suspend fun doWork(): Result {
