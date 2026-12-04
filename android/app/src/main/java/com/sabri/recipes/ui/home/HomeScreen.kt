@@ -1,8 +1,8 @@
 package com.sabri.recipes.ui.home
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -28,18 +28,23 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -52,7 +57,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -71,24 +75,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -107,11 +108,12 @@ import com.sabri.recipes.data.db.RecipeWithDetails
 import com.sabri.recipes.domain.RecipeSummary
 import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.LocalScreenScope
+import com.sabri.recipes.ui.LocalTopRoute
 import com.sabri.recipes.ui.PictureOrigin
+import com.sabri.recipes.ui.Routes
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CategorySwitch
 import com.sabri.recipes.ui.components.ContentSwitch
-import com.sabri.recipes.ui.components.CookFab
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
 import com.sabri.recipes.ui.components.CookTextButton
@@ -120,7 +122,6 @@ import com.sabri.recipes.ui.components.NoticeCard
 import com.sabri.recipes.ui.components.RecipePicture
 import com.sabri.recipes.ui.components.crossfadeSource
 import com.sabri.recipes.ui.components.dropIn
-import com.sabri.recipes.ui.components.fieldColors
 import com.sabri.recipes.ui.components.popIn
 import com.sabri.recipes.ui.components.preloadRecipePictures
 import com.sabri.recipes.ui.components.rememberListCrossfade
@@ -128,10 +129,10 @@ import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.riseIn
 import com.sabri.recipes.ui.components.squish
 import com.sabri.recipes.ui.theme.LocalReduceMotion
-import com.sabri.recipes.ui.theme.LocalThemeKey
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.RecipeOpening
-import com.sabri.recipes.ui.theme.ScrollLatch
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -161,6 +162,12 @@ class HomeViewModel(repo: RecipeRepository) : ViewModel() {
 }
 
 private val SidePadding = 20.dp
+
+/** The bar sits this far above the navigation bar (or the keyboard). */
+private val BarBottom = 28.dp
+
+/** The list's room at the bottom for the bar: its height, the space under it and a little more. */
+private val BarSpace = BottomBarLayout.Height.dp + BarBottom + 16.dp
 
 /** The height of a card's picture: big cards, and the compact grid. */
 private val CardPictureHeight = 188.dp
@@ -193,6 +200,8 @@ fun HomeScreen(
     // Nothing saved at all (not just nothing matching the search or filter).
     val libraryEmpty = list != null && list.isEmpty() && query.isEmpty() && selected == null
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // While searching, the keyboard covers the bottom: the results can still scroll above it and the bar.
+    val keyboardInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
     val grid = rememberLazyGridState()
     val crossfade = rememberListCrossfade()
@@ -210,21 +219,41 @@ fun HomeScreen(
     var switchJob by remember { mutableStateOf<Job?>(null) }
     val shift = with(density) { ContentSwitch.ShiftDp.dp.roundToPx() }
 
-    // The "Add recipe" button shrinks after scrolling down 48 dp and grows after scrolling up 48 dp
-    // or at the top. Small moves back and forth change nothing.
-    var fabExpanded by remember { mutableStateOf(true) }
-    val latch = remember { ScrollLatch(with(density) { Motion.FabScrollDp.dp.toPx() }) }
-    val scrollWatcher = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                latch.onScroll(available.y)?.let { fabExpanded = it }
-                return Offset.Zero
-            }
-        }
+    // The floating glass bar at the bottom (BottomBar): search, the view switch and settings, with the
+    // green add button next to it. It keeps its size while scrolling. Saved, so coming back from
+    // settings the highlight slides back to search.
+    var barMode by rememberSaveable { mutableStateOf(BottomBarLayout.Mode.REST) }
+    val hazeState = remember { HazeState() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    // Back on Home: the highlight slides back to search, and settings can be tapped again. Keyed on the
+    // top route, not on Home being composed anew: going back before settings had fully opened, Home
+    // never left, and the bar stayed in its settings state, which ignores further taps on settings.
+    val topRoute = LocalTopRoute.current
+    LaunchedEffect(topRoute) {
+        if (topRoute == Routes.HOME && barMode == BottomBarLayout.Mode.SETTINGS) barMode = BottomBarLayout.Mode.REST
     }
-    LaunchedEffect(grid) {
-        snapshotFlow { grid.canScrollBackward }.collect { canScrollUp ->
-            if (!canScrollUp) latch.atTop()?.let { fabExpanded = it }
+
+    fun openSearch() {
+        barMode = BottomBarLayout.Mode.SEARCH
+    }
+
+    /** Closing search clears it: the full list comes back, and the keyboard goes away. */
+    fun closeSearch() {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        vm.query.value = ""
+        barMode = BottomBarLayout.Mode.REST
+    }
+    BackHandler(enabled = barMode == BottomBarLayout.Mode.SEARCH) { closeSearch() }
+
+    /** The highlight slides over to settings, and settings starts opening while it's still sliding. */
+    fun openSettings() {
+        if (barMode == BottomBarLayout.Mode.SETTINGS) return
+        barMode = BottomBarLayout.Mode.SETTINGS
+        scope.launch {
+            if (Motion.extras(reduce)) delay(Motion.BarSettingsDelay.toLong())
+            onSettings()
         }
     }
 
@@ -336,33 +365,20 @@ fun HomeScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        floatingActionButton = {
-            if (list != null && !libraryEmpty) {
-                CookFab(
-                    text = "Add recipe",
-                    icon = R.drawable.ic_add,
-                    onClick = onAdd,
-                    expanded = fabExpanded,
-                    modifier = Modifier.padding(bottom = bottomInset),
-                )
-            }
-        },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(if (compact) 2 else 1),
                 state = grid,
-                modifier = Modifier.fillMaxSize().crossfadeSource(crossfade).nestedScroll(scrollWatcher),
-                contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = 96.dp + bottomInset),
+                // The list is what the glass bar blurs (hazeSource), including the category switch's
+                // leaving rows, which are drawn by crossfadeSource inside it.
+                modifier = Modifier.fillMaxSize().hazeSource(hazeState).crossfadeSource(crossfade),
+                // Room for the bar (and the keyboard while searching), so the last card scrolls fully above it.
+                contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = BarSpace + maxOf(bottomInset, keyboardInset)),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 fullWidth("header") {
-                    Header(
-                        compact = compact,
-                        onToggleView = ::toggleView,
-                        onCategories = onCategories,
-                        onSettings = onSettings,
-                    )
+                    Header(onCategories = onCategories)
                 }
                 notice?.let { text ->
                     fullWidth("notice") {
@@ -383,7 +399,6 @@ fun HomeScreen(
                     }
                 }
                 if (!libraryEmpty) {
-                    fullWidth("search") { SearchField(query, onChange = { vm.query.value = it }) }
                     fullWidth("chips") {
                         CategoryChips(
                             categories = categories.map { it.id to "${it.emoji} ${it.name}".trim() },
@@ -451,6 +466,27 @@ fun HomeScreen(
                     .windowInsetsTopHeight(WindowInsets.statusBars)
                     .background(MaterialTheme.colorScheme.background),
             )
+            if (list != null) {
+                BottomBar(
+                    mode = barMode,
+                    // An empty library: only the round settings button. Not while searching.
+                    empty = libraryEmpty && barMode != BottomBarLayout.Mode.SEARCH,
+                    compact = compact,
+                    query = query,
+                    hazeState = hazeState,
+                    onQuery = { vm.query.value = it },
+                    onOpenSearch = ::openSearch,
+                    onCloseSearch = ::closeSearch,
+                    onToggleView = ::toggleView,
+                    onSettings = ::openSettings,
+                    onAdd = onAdd,
+                    // 28 dp above the navigation bar, or above the keyboard while it's open.
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
+                        .padding(bottom = BarBottom),
+                )
+            }
         }
     }
 }
@@ -465,43 +501,15 @@ private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit
 }
 
 @Composable
-private fun Header(compact: Boolean, onToggleView: () -> Unit, onCategories: () -> Unit, onSettings: () -> Unit) {
+private fun Header(onCategories: () -> Unit) {
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
-        // The icons sit 8 dp from the edge, closer than the content's 20 dp.
+        // The icon sits 8 dp from the edge, closer than the content's 20 dp. Search, the view switch
+        // and settings are in the bar at the bottom.
         Row(Modifier.fillMaxWidth().offset(x = 12.dp), horizontalArrangement = Arrangement.End) {
-            CookIconButton(onClick = onToggleView) {
-                Crossfade(compact, animationSpec = Motion.tween(Motion.Medium), label = "view") { isCompact ->
-                    if (isCompact) CookIcon(R.drawable.ic_view_cards, "Switch to big cards")
-                    else CookIcon(R.drawable.ic_view_grid, "Switch to compact grid")
-                }
-            }
             CookIconButton(onClick = onCategories) { CookIcon(R.drawable.ic_tag, "Categories") }
-            CookIconButton(onClick = onSettings) { CookIcon(R.drawable.ic_tune, "Settings") }
         }
         Text("My recipes", style = MaterialTheme.typography.displaySmall)
     }
-}
-
-@Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
-    key(LocalThemeKey.current) { SearchFieldContent(query, onChange) }
-}
-
-@Composable
-private fun SearchFieldContent(query: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        placeholder = { Text("Search recipes or ingredients") },
-        leadingIcon = { CookIcon(R.drawable.ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        trailingIcon = if (query.isEmpty()) null else {
-            { CookIconButton(onClick = { onChange("") }) { CookIcon(R.drawable.ic_close, "Clear search") } }
-        },
-        singleLine = true,
-        shape = MaterialTheme.shapes.small,
-        colors = fieldColors(),
-    )
 }
 
 /** Category filter. The selected chip is yellow, bold and has a check mark, so color isn't the only sign. */

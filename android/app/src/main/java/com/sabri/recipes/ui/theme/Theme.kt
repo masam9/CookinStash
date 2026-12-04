@@ -1,6 +1,5 @@
 package com.sabri.recipes.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -101,13 +100,10 @@ val LocalThemeKey = staticCompositionLocalOf<Any> { Unit }
 /** Whether the app is dark right now (the chosen mode, or the phone's when it follows the phone). */
 val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
-/**
- * The scheme of [color] in light or dark. Wallpaper uses the colors Android gives the app
- * (Android 12 and newer); below that it falls back to CookinStash.
- */
+/** The scheme of [color] in light or dark. Wallpaper uses the colors Android gives the app. */
 @Composable
 fun appColorScheme(color: AppColor, dark: Boolean): ColorScheme {
-    if (color == AppColor.WALLPAPER && wallpaperColorsSupported) {
+    if (color == AppColor.WALLPAPER) {
         val ctx = LocalContext.current
         return if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
     }
@@ -137,6 +133,3 @@ fun RecipeTheme(color: AppColor = AppColor.DEFAULT, mode: AppMode = AppMode.DEFA
         )
     }
 }
-
-/** Dynamic (wallpaper) colors exist from Android 12 on; below that the Wallpaper color is hidden. */
-val wallpaperColorsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

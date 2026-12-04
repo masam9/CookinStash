@@ -5,6 +5,12 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Added
+- Search, the view switch and settings now live in a floating glass bar at the bottom, in easy reach of your thumb
+
+### Changed
+- CookinStash now needs Android 12 or newer
+
 ## [0.7.2] - 2026-12-03
 
 ### Changed

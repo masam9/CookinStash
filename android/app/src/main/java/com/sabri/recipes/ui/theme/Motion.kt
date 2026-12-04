@@ -79,6 +79,26 @@ object Motion {
     /** The small bounce on a check, a selected circle, a finished stage. */
     fun <T> pop(): SpringSpec<T> = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)
 
+    // The floating glass bar at the bottom of Home (BottomBar in ui/home): one movement per change.
+
+    /** How much the bar and the green button overshoot when they change shape: a slight bounce… */
+    const val BarDamping = 0.7f
+
+    /** …that settles in about 450 ms. */
+    const val BarStiffness = 200f
+
+    /** Opacity in the bar changes faster than size and place: about 60 % of the movement. */
+    const val BarFade = 270
+
+    /** The honey highlight sliding to settings and back: fast, so settings can open right away. */
+    const val BarSettingsSlide = 200
+
+    /** Settings starts opening this long after the tap, while the highlight is still sliding. */
+    const val BarSettingsDelay = 100
+
+    /** Size and place changes of the bar and the green button. */
+    fun <T> bar(): SpringSpec<T> = spring(dampingRatio = BarDamping, stiffness = BarStiffness)
+
     /** Items arriving one after another: this much later per item… */
     const val StaggerMillis = 25
 

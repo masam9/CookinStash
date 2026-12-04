@@ -54,7 +54,10 @@ nothing grows out of a button like an app launching.
 | `Motion.CategoryInDelay`, `CategoryIn` | 170 ms, then 300 ms with Enter | A new row of cards coming in, after the old row in its place has nearly gone |
 | `Motion.PressScale` | 96 % | How far a pressed button squishes |
 | `Motion.ScreenSlideDp` | 30 dp | How far screens slide in the shared axis |
-| `Motion.FabScrollDp` | 48 dp | How far to scroll before the "Add recipe" button changes |
+| `Motion.FabScrollDp` | 48 dp | How far to scroll before the "New category" button changes |
+| `Motion.bar()` (`BarDamping`, `BarStiffness`) | spring, damping 0.7, stiffness 200 (settles in about 450 ms, a slight overshoot) | Home's bottom bar and the green button changing shape |
+| `Motion.BarFade` | 270 ms | Opacity in the bottom bar (faster than its size) |
+| `Motion.BarSettingsSlide`, `BarSettingsDelay` | 200 ms, 100 ms | The highlight sliding to settings; settings opens 100 ms after the tap |
 
 Use the tokens. Don't write raw durations or easing curves in screens.
 
@@ -84,7 +87,8 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Waiting (pasted text, other short waits) | Creative | The egg wobbles without growing, instead of a spinner. |
 | Recipe ready after the wait | Creative | The last stage mark pops, the egg does a small hop, then the recipe opens. |
 | Empty states | Creative | The icon circle pops in, the text and button rise in after it. |
-| The "Add recipe" button | Creative | After scrolling down 48 dp the label fades out, then the button narrows to its icon toward the right edge. After scrolling up 48 dp (or at the top) it widens with a small spring, then the label fades in. |
+| The "New category" button (Categories) | Creative | After scrolling down 48 dp the label fades out, then the button narrows to its icon toward the right edge. After scrolling up 48 dp (or at the top) it widens with a small spring, then the label fades in. |
+| Home's bottom bar | Creative | A floating glass bar (search, view switch, settings) with the green "+" next to it. Every change is one movement with `Motion.bar()`, opacity faster (`BarFade`); sizes and places come from `BottomBarLayout`. Scrolling changes nothing. Tapping search: the bar stretches across, the view switch and settings fold away, the green button shrinks into the end of the bar where a close button appears, and the honey highlight becomes the search field. Closing (the X or back) flows back. Tapping settings: the highlight slides there in 200 ms, and settings opens 100 ms after the tap; coming back it slides back to search. The view switch only crossfades its icon. Empty library: a round settings button; the first recipe unrolls it into the full bar and the green button pops in. |
 | A button that appears (Uncheck) | Creative | Pops in with a small bounce; fades out when it's no longer needed. |
 | Pressing buttons | Creative | A subtle squish to 96 % that springs back. |
 

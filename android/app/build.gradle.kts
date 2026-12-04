@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.sabri.recipes"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 35
         versionCode = 11
         versionName = "0.7.2"
@@ -91,6 +91,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Background blur for the glass bar on Home. 1.2.2 is built on Compose 1.7.6, the same as the BOM above.
+    implementation("dev.chrisbanes.haze:haze:1.2.2")
 
     // yt-dlp + Python for Android (GPL-3.0). No ffmpeg / aria2c artifacts on purpose (see docs/ON_DEVICE_PLAN.md).
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")

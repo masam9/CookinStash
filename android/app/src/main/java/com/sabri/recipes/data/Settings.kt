@@ -1,7 +1,6 @@
 package com.sabri.recipes.data
 
 import android.content.Context
-import android.os.Build
 import com.sabri.recipes.domain.AppColor
 import com.sabri.recipes.domain.AppMode
 import com.sabri.recipes.domain.Appearance
@@ -52,24 +51,22 @@ class Settings(context: Context) {
         notice.value = text
     }
 
-    private val wallpaperSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
     // use_wallpaper_colors (0.5.0) is only read here, to carry a switch that was on over to the
     // Wallpaper color. It is no longer written, and it's not deleted.
     private val color = MutableStateFlow(
         Appearance.resolveColor(
             storedColor = prefs.getString("app_color", null),
             oldWallpaperSwitch = prefs.getBoolean("use_wallpaper_colors", false),
-            wallpaperSupported = wallpaperSupported,
+            wallpaperSupported = true,
         ),
     )
 
-    /** The app's color. Default CookinStash; Wallpaper only on Android 12 and newer. */
+    /** The app's color. Default CookinStash. */
     val appColor: StateFlow<AppColor> get() = color
 
     fun setAppColor(value: AppColor) {
         prefs.edit().putString("app_color", value.id).apply()
-        color.value = Appearance.resolveColor(value.id, oldWallpaperSwitch = false, wallpaperSupported = wallpaperSupported)
+        color.value = Appearance.resolveColor(value.id, oldWallpaperSwitch = false, wallpaperSupported = true)
     }
 
     private val mode = MutableStateFlow(Appearance.resolveMode(prefs.getString("app_mode", null)))
