@@ -108,7 +108,9 @@ import com.sabri.recipes.data.db.RecipeWithDetails
 import com.sabri.recipes.domain.RecipeSummary
 import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.LocalScreenScope
+import com.sabri.recipes.ui.LocalTopRoute
 import com.sabri.recipes.ui.PictureOrigin
+import com.sabri.recipes.ui.Routes
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CategorySwitch
 import com.sabri.recipes.ui.components.ContentSwitch
@@ -224,8 +226,12 @@ fun HomeScreen(
     val hazeState = remember { HazeState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(Unit) {
-        if (barMode == BottomBarLayout.Mode.SETTINGS) barMode = BottomBarLayout.Mode.REST
+    // Back on Home: the highlight slides back to search, and settings can be tapped again. Keyed on the
+    // top route, not on Home being composed anew: going back before settings had fully opened, Home
+    // never left, and the bar stayed in its settings state, which ignores further taps on settings.
+    val topRoute = LocalTopRoute.current
+    LaunchedEffect(topRoute) {
+        if (topRoute == Routes.HOME && barMode == BottomBarLayout.Mode.SETTINGS) barMode = BottomBarLayout.Mode.REST
     }
 
     fun openSearch() {
