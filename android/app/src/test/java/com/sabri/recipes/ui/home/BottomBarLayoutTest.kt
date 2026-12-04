@@ -129,7 +129,7 @@ class BottomBarLayoutTest {
         val end = AnimationVector1D(1f)
         val ms = spring.getDurationNanos(start, end, AnimationVector1D(0f)) / 1_000_000
         assertTrue("$ms ms", ms in 300L..600L)
-        val peak = (0..ms.toInt() step 4).maxOf { t -> spring.getValueFromNanos(t * 1_000_000L, start, end, AnimationVector1D(0f))[0] }
+        val peak = (0..ms.toInt() step 4).maxOf { t -> spring.getValueFromNanos(t * 1_000_000L, start, end, AnimationVector1D(0f)).value }
         assertTrue("overshoot $peak", peak > 1f && peak < 1.1f)
         assertTrue(Motion.BarFade < 450)
     }
