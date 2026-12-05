@@ -55,6 +55,14 @@ internal object BottomBarLayout {
         val buttonCorner: Float,
         val buttonAlpha: Float,
         val buttonScale: Float,
+        /**
+         * Which parts take taps. A hidden part only fades; it must never take a tap, because some sit
+         * on top of a visible one (the hidden close button is exactly on settings at rest).
+         */
+        val searchTappable: Boolean,
+        val viewTappable: Boolean,
+        val settingsTappable: Boolean,
+        val closeTappable: Boolean,
     )
 
     /** The layout for [mode] on a screen [screenWidth] dp wide. [empty]: no recipes yet. */
@@ -79,6 +87,7 @@ internal object BottomBarLayout {
                 highlightAlpha = if (mode == Mode.SETTINGS) 1f else 0f, highlightField = 0f,
                 closeX = Height - Padding - Item, closeAlpha = 0f, closeScale = 0.4f,
                 buttonX = restButtonX, buttonSize = Button, buttonCorner = ButtonCorner, buttonAlpha = 0f, buttonScale = 0.3f,
+                searchTappable = false, viewTappable = false, settingsTappable = true, closeTappable = false,
             )
         }
 
@@ -100,6 +109,7 @@ internal object BottomBarLayout {
                     highlightX = Padding, highlightWidth = field, highlightAlpha = 1f, highlightField = 1f,
                     closeX = closeX, closeAlpha = 1f, closeScale = 1f,
                     buttonX = left + closeX, buttonSize = Item, buttonCorner = Item / 2, buttonAlpha = 0f, buttonScale = 0.5f,
+                    searchTappable = false, viewTappable = false, settingsTappable = false, closeTappable = true,
                 )
             }
             Mode.REST, Mode.SETTINGS -> {
@@ -118,6 +128,7 @@ internal object BottomBarLayout {
                     highlightAlpha = 1f, highlightField = 0f,
                     closeX = restBar - Padding - Item, closeAlpha = 0f, closeScale = 0.4f,
                     buttonX = restButtonX, buttonSize = Button, buttonCorner = ButtonCorner, buttonAlpha = 1f, buttonScale = 1f,
+                    searchTappable = true, viewTappable = true, settingsTappable = true, closeTappable = false,
                 )
             }
         }
