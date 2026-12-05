@@ -189,7 +189,7 @@ internal fun BottomBar(
                 if (labelAlpha > 0f || !searching) {
                     SearchLabel(
                         alpha = { labelAlpha },
-                        enabled = !searching && !empty,
+                        enabled = v.searchTappable,
                         onClick = onOpenSearch,
                     )
                 }
@@ -199,26 +199,22 @@ internal fun BottomBar(
             }
 
             // The view switch: the icon shows what it switches to.
-            BarSlot(x = { viewX }, width = viewWidth, alpha = { viewAlpha }, shown = !searching && !empty) {
-                CookIconButton(onClick = onToggleView, enabled = !searching && !empty) {
-                    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
-                        Crossfade(compact, animationSpec = Motion.tween(Motion.Medium), label = "view") { isCompact ->
-                            if (isCompact) CookIcon(R.drawable.ic_view_cards, "Switch to big cards")
-                            else CookIcon(R.drawable.ic_view_grid, "Switch to compact grid")
-                        }
+            BarSlot(x = { viewX }, width = viewWidth, alpha = { viewAlpha }, shown = v.viewTappable, onClick = onToggleView) {
+                CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+                    Crossfade(compact, animationSpec = Motion.tween(Motion.Medium), label = "view") { isCompact ->
+                        if (isCompact) CookIcon(R.drawable.ic_view_cards, "Switch to big cards")
+                        else CookIcon(R.drawable.ic_view_grid, "Switch to compact grid")
                     }
                 }
             }
 
             // Settings: the only part that's always there (also as the round button of an empty library).
-            BarSlot(x = { settingsX }, width = settingsWidth, alpha = { settingsAlpha }, shown = !searching) {
-                CookIconButton(onClick = onSettings, enabled = !searching) {
-                    CookIcon(
-                        R.drawable.ic_tune,
-                        "Settings",
-                        tint = if (v.settingsActive) colors.onTertiaryContainer else colors.onSurface,
-                    )
-                }
+            BarSlot(x = { settingsX }, width = settingsWidth, alpha = { settingsAlpha }, shown = v.settingsTappable, onClick = onSettings) {
+                CookIcon(
+                    R.drawable.ic_tune,
+                    "Settings",
+                    tint = if (v.settingsActive) colors.onTertiaryContainer else colors.onSurface,
+                )
             }
 
             // Close search, where the green button shrank away.
@@ -226,12 +222,11 @@ internal fun BottomBar(
                 x = { closeX },
                 width = BottomBarLayout.Item,
                 alpha = { closeAlpha },
-                shown = searching,
+                shown = v.closeTappable,
+                onClick = onCloseSearch,
                 scale = { closeScale },
             ) {
-                CookIconButton(onClick = onCloseSearch, enabled = searching) {
-                    CookIcon(R.drawable.ic_close, "Close search", tint = colors.onSurface)
-                }
+                CookIcon(R.drawable.ic_close, "Close search", tint = colors.onSurface)
             }
         }
 
@@ -266,15 +261,21 @@ internal fun BottomBar(
     }
 }
 
-/** One 48 dp slot in the bar at [x] (from the bar's left edge). Hidden parts take no taps and aren't read out. */
+/**
+ * One 48 dp slot in the bar at [x] (from the bar's left edge), holding [icon]. Only a [shown] slot is a
+ * button. A hidden one keeps drawing its icon, so it fades exactly the same, but has nothing that takes
+ * a tap: some hidden slots sit right on a visible one (the close button is on settings at rest), and
+ * even a disabled button would catch the tap there. Hidden slots aren't read out either.
+ */
 @Composable
 private fun BarSlot(
     x: () -> Float,
     width: Float,
     alpha: () -> Float,
     shown: Boolean,
+    onClick: () -> Unit,
     scale: () -> Float = { 1f },
-    content: @Composable () -> Unit,
+    icon: @Composable () -> Unit,
 ) {
     Box(
         Modifier
@@ -290,7 +291,11 @@ private fun BarSlot(
             .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
         contentAlignment = Alignment.Center,
     ) {
-        content()
+        if (shown) {
+            CookIconButton(onClick = onClick) { icon() }
+        } else {
+            Box(Modifier.size(BottomBarLayout.Item.dp), contentAlignment = Alignment.Center) { icon() }
+        }
     }
 }
 

@@ -133,4 +133,54 @@ class BottomBarLayoutTest {
         assertTrue("overshoot $peak", peak > 1f && peak < 1.1f)
         assertTrue(Motion.BarFade < 450)
     }
+
+    // ── Where taps land ──────────────────────────────────────────────────────
+    // The hidden close button sits exactly on settings at rest (and in the empty circle), and settings
+    // shrinks next to the close button while search opens. So BarSlot must never make a hidden slot
+    // clickable, and the tappable parts must never overlap.
+
+    private data class Part(val name: String, val from: Float, val to: Float)
+
+    private fun tappableParts(v: BottomBarLayout.Values): List<Part> = listOfNotNull(
+        Part("search", BottomBarLayout.Padding, BottomBarLayout.Padding + v.searchWidth).takeIf { v.searchTappable },
+        Part("view", v.viewX, v.viewX + v.viewWidth).takeIf { v.viewTappable },
+        Part("settings", v.settingsX, v.settingsX + v.settingsWidth).takeIf { v.settingsTappable },
+        Part("close", v.closeX, v.closeX + BottomBarLayout.Item).takeIf { v.closeTappable },
+    ).filter { it.to > it.from }
+
+    @Test fun tappablePartsNeverOverlap() {
+        for (mode in Mode.entries) for (empty in listOf(false, true)) for (width in listOf(360f, 390f, 600f, 1280f)) {
+            val parts = tappableParts(BottomBarLayout.of(mode, empty, width))
+            for (a in parts) for (b in parts) {
+                if (a === b) continue
+                assertTrue("$mode empty=$empty $width dp: ${a.name} and ${b.name} overlap", a.to <= b.from || b.to <= a.from)
+            }
+        }
+    }
+
+    @Test fun theMiddleOfSettingsBelongsOnlyToSettings() {
+        for (empty in listOf(false, true)) for (width in listOf(360f, 390f, 600f, 1280f)) {
+            val v = BottomBarLayout.of(Mode.REST, empty, width)
+            val middle = v.settingsX + v.settingsWidth / 2
+            val hit = tappableParts(v).filter { middle >= it.from && middle < it.to }.map { it.name }
+            assertEquals("empty=$empty $width dp", listOf("settings"), hit)
+        }
+    }
+
+    @Test fun whichPartsTakeTaps() {
+        val rest = rest()
+        assertTrue(rest.searchTappable && rest.viewTappable && rest.settingsTappable)
+        assertFalse(rest.closeTappable)
+        val settings = BottomBarLayout.of(Mode.SETTINGS, empty = false, screenWidth = phone)
+        assertTrue(settings.searchTappable && settings.viewTappable && settings.settingsTappable)
+        assertFalse(settings.closeTappable)
+        val search = BottomBarLayout.of(Mode.SEARCH, empty = false, screenWidth = phone)
+        assertFalse(search.searchTappable || search.viewTappable || search.settingsTappable)
+        assertTrue(search.closeTappable)
+        for (mode in listOf(Mode.REST, Mode.SETTINGS)) {
+            val empty = BottomBarLayout.of(mode, empty = true, screenWidth = phone)
+            assertFalse(empty.searchTappable || empty.viewTappable || empty.closeTappable)
+            assertTrue(empty.settingsTappable)
+        }
+    }
 }
