@@ -94,7 +94,7 @@ dependencies {
     // Background blur for the glass bar on Home. 1.2.2 is built on Compose 1.7.6, the same as the BOM above.
     implementation("dev.chrisbanes.haze:haze:1.2.2")
 
-    // yt-dlp + Python for Android (GPL-3.0). No ffmpeg / aria2c artifacts on purpose (see docs/ON_DEVICE_PLAN.md).
+    // yt-dlp + Python for Android (GPL-3.0). No ffmpeg / aria2c artifacts on purpose (see docs/archive/ON_DEVICE_PLAN.md).
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
 
     testImplementation("junit:junit:4.13.2")

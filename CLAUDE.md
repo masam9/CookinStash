@@ -41,7 +41,7 @@ From `android/`, run `./gradlew testDebugUnitTest assembleRelease`. It must pass
 ## Writing
 
 - **Write as me.** Issues, PR descriptions, commit messages and code comments are in the first person, as if I wrote them.
-- **No AI attribution anywhere.** No `Co-Authored-By`, no "Generated with/by Claude Code" footer, no session links, no robot emoji. Not in commits, PRs, issues or comments.
+- **No tool footers.** No `Co-Authored-By` lines, no "Generated with/by …" footers, no session links, no robot emoji. Not in commits, PRs, issues or comments. (I say in the README that I build with AI help; I just don't want tool footers.)
 - Plain words and short sentences. Commit messages carry the technical detail.
 - `CHANGELOG.md` is for people who use the app: plain words, no file names. Sections `### Added`, `### Changed`, `### Fixed`, one line per change, and the "Full Changelog" compare link at the end.
 
