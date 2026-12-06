@@ -5,6 +5,7 @@
 [![Latest release](https://img.shields.io/github/v/release/masam9/CookinStash?label=release)](https://github.com/masam9/CookinStash/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84)](https://github.com/masam9/CookinStash/releases/latest)
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/masam9)
 
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="23%" alt="My recipes, filtered by a category">
@@ -91,6 +92,12 @@ I don't need to charge anything to pay for a server.
 
 **Will my recipes be lost when I update?**
 No. Install the new version over the old one and everything stays.
+
+## Support
+
+CookinStash is free. If it saves you time, you can
+[buy me a coffee on Ko-fi](https://ko-fi.com/masam9). It's completely voluntary and you don't get
+anything extra, but it helps me keep working on the app.
 
 ## For developers
 
