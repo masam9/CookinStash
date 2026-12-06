@@ -5,7 +5,9 @@
 [![Latest release](https://img.shields.io/github/v/release/masam9/CookinStash?label=release)](https://github.com/masam9/CookinStash/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84)](https://github.com/masam9/CookinStash/releases/latest)
-[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/masam9)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/masam9)
+
+[Download](https://github.com/masam9/CookinStash/releases/latest) · [Report a bug](https://github.com/masam9/CookinStash/issues) · [Support on Ko-fi](https://ko-fi.com/masam9)
 
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="23%" alt="My recipes, filtered by a category">
