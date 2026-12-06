@@ -11,6 +11,9 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 ### Changed
 - CookinStash now needs Android 12 or newer
 
+### Fixed
+- On a recipe, a long author name no longer leaves a stray dot at the end of the line
+
 ## [0.7.2] - 2026-12-03
 
 ### Changed
