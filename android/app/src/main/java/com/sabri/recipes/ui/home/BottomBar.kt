@@ -60,12 +60,9 @@ import com.sabri.recipes.ui.components.CookIconButton
 import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.squish
 import com.sabri.recipes.ui.home.BottomBarLayout.Mode
-import com.sabri.recipes.ui.theme.LocalAppDarkTheme
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlin.math.roundToInt
 
@@ -95,7 +92,6 @@ internal fun BottomBar(
 ) {
     val reduce = LocalReduceMotion.current
     val colors = MaterialTheme.colorScheme
-    val dark = LocalAppDarkTheme.current
 
     // The highlight slides fast between search and settings, so settings can open right away.
     val previous = remember { arrayOf(mode) }
@@ -147,13 +143,7 @@ internal fun BottomBar(
 
         val searching = mode == Mode.SEARCH
         val barShape = RoundedCornerShape(50)
-        // Dark glass stays dark; the tint is strong enough that the icons stay readable over a dark photo.
-        val glass = HazeStyle(
-            backgroundColor = colors.background,
-            tints = listOf(HazeTint(colors.surface.copy(alpha = if (dark) 0.8f else 0.68f))),
-            blurRadius = 22.dp,
-            noiseFactor = 0f,
-        )
+        val glass = homeGlass()
 
         // ── The bar ───────────────────────────────────────────────────────────
         Box(
@@ -161,10 +151,10 @@ internal fun BottomBar(
                 .offset { IntOffset(groupLeft.dp.roundToPx(), 0) }
                 .width(barWidth.dp)
                 .height(BottomBarLayout.Height.dp)
-                .shadow(6.dp, barShape)
+                .shadow(HomeGlassShadow, barShape)
                 .clip(barShape)
                 .hazeEffect(hazeState, glass)
-                .border(1.dp, colors.surfaceBright.copy(alpha = 0.6f), barShape),
+                .border(1.dp, homeGlassEdge(), barShape),
         ) {
             val inset = BottomBarLayout.Padding.dp
             // The highlight: honey behind search or settings, the field's color while searching.
