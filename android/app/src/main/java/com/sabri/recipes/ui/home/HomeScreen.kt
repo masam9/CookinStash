@@ -78,12 +78,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -151,6 +158,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -424,7 +432,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 fullWidth("header") {
-                    Header(count = list?.size?.takeIf { !libraryEmpty })
+                    Header()
                 }
                 notice?.let { text ->
                     fullWidth("notice") {
@@ -574,23 +582,16 @@ private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit
 }
 
 /**
- * "My recipes" and how many recipes Home shows right now, following the category and the search.
- * [count] is null while the list loads and when nothing is saved yet. Search, the view switch and
- * settings are in the bar at the bottom; the category button is at the end of the chip row.
+ * "My recipes". Search, the view switch and settings are in the bar at the bottom; the category
+ * button is at the end of the chip row.
  */
 @Composable
-private fun Header(count: Int?) {
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp)) {
-        Text("My recipes", style = MaterialTheme.typography.displaySmall)
-        if (count != null) {
-            Text(
-                if (count == 1) "1 recipe" else "$count recipes",
-                Modifier.padding(top = 2.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun Header() {
+    Text(
+        "My recipes",
+        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp),
+        style = MaterialTheme.typography.displaySmall,
+    )
 }
 
 /**
@@ -652,14 +653,7 @@ private fun PinnedCategoryRow(pinned: Boolean, rowHeight: Int, hazeState: HazeSt
         if (pinned || glassShown) {
             Box(
                 Modifier
-                    // From the top of the screen (behind the status bar) to a little below the row. The
-                    // top and sides reach 1 dp past the screen, so the light edge only shows at the bottom.
-                    .layout { measurable, constraints ->
-                        val past = 1.dp.roundToPx()
-                        val height = statusBar.getTop(this) + rowHeight + PinnedGlassBelow.roundToPx()
-                        val glassBox = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * past, height + past))
-                        layout(constraints.maxWidth, height) { glassBox.place(-past, -past) }
-                    }
+                    .glassBounds(statusBar, rowHeight)
                     // Only the top part shows, and the rounded corners belong to its moving bottom edge.
                     // The layer clips everything below it, the blur included.
                     .graphicsLayer {
@@ -672,9 +666,33 @@ private fun PinnedCategoryRow(pinned: Boolean, rowHeight: Int, hazeState: HazeSt
             )
         }
         if (pinned) {
-            Box(Modifier.statusBarsPadding().padding(horizontal = SidePadding)) { row() }
+            // Clipped to the glass's own outline (same bounds, same rounded bottom corners), so no chip
+            // can hang out of it. The row stays exactly where the list's row was: the padding only
+            // undoes the 1 dp the glass box reaches past the screen. A sibling of the glass, so its
+            // shadow isn't clipped; only drawing outside the glass is.
+            Box(Modifier.glassBounds(statusBar, rowHeight).clip(glassShape)) {
+                Box(
+                    Modifier.padding(top = GlassPast, start = GlassPast + SidePadding, end = GlassPast + SidePadding)
+                        .statusBarsPadding(),
+                ) { row() }
+            }
         }
     }
+}
+
+/** How far the glass box reaches past the top and sides of the screen, so its light edge only shows at the bottom. */
+private val GlassPast = 1.dp
+
+/**
+ * The glass box's bounds: from the top of the screen (behind the status bar) to a little below the
+ * pinned row, reaching [GlassPast] past the top and sides of the screen. It takes up only the
+ * visible part in its parent.
+ */
+private fun Modifier.glassBounds(statusBar: WindowInsets, rowHeight: Int): Modifier = layout { measurable, constraints ->
+    val past = GlassPast.roundToPx()
+    val height = statusBar.getTop(this) + rowHeight + PinnedGlassBelow.roundToPx()
+    val glassBox = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * past, height + past))
+    layout(constraints.maxWidth, height) { glassBox.place(-past, -past) }
 }
 
 /** The top [progress] of a box in [shape]: the curtain of glass coming down. */
@@ -693,7 +711,7 @@ private fun CategoryChips(
     modifier: Modifier = Modifier,
 ) {
     LazyRow(
-        modifier = modifier,
+        modifier = modifier.edgeFade(state),
         state = state,
         // The chips start at the side padding and scroll out under the screen's left edge.
         contentPadding = PaddingValues(start = SidePadding, end = 8.dp),
@@ -704,6 +722,78 @@ private fun CategoryChips(
             CategoryChip(label, selected == id) { onSelect(if (selected == id) null else id) }
         }
     }
+}
+
+/** How wide the soft fade at either end of the chip row is. */
+private val ChipFadeWidth = 24.dp
+
+/**
+ * Soft ends on the chip row instead of hard cuts (see [ChipRowFade]): the start fades while the row
+ * can scroll back, the end while it can scroll forward. A fade that appears or goes away fades in or
+ * out in [Motion.Short]; with "Remove animations" it just switches.
+ *
+ * The row is drawn into its own layer and the fade is cut out of it ([BlendMode.DstIn]), so it works
+ * on the plain background and on the glass alike, in every color. The black in the gradient is only
+ * a mask: just its alpha is used.
+ */
+@Composable
+private fun Modifier.edgeFade(state: LazyListState): Modifier {
+    val reduce = LocalReduceMotion.current
+    val fade = remember { EdgeFade() }
+    LaunchedEffect(state, reduce) {
+        snapshotFlow {
+            // Nothing measured yet: the row's first frame takes the fades straight from the state.
+            if (state.layoutInfo.totalItemsCount == 0) null
+            else ChipRowFade.targets(state.canScrollBackward, state.canScrollForward)
+        }.filterNotNull().collect { (start, end) ->
+            if (!fade.ready || !Motion.extras(reduce)) {
+                fade.start.snapTo(start)
+                fade.end.snapTo(end)
+                fade.ready = true
+            } else {
+                launch { fade.start.animateTo(start, Motion.tween(Motion.Short)) }
+                launch { fade.end.animateTo(end, Motion.tween(Motion.Short)) }
+            }
+        }
+    }
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            // Until the first change, straight from the state: the row that takes over when the row
+            // pins or unpins shows the same fades in its very first frame, so the swap can't be seen.
+            val (start, end) = if (fade.ready) fade.start.value to fade.end.value
+            else ChipRowFade.targets(state.canScrollBackward, state.canScrollForward)
+            val (left, right) = ChipRowFade.leftRight(start, end, layoutDirection == LayoutDirection.Rtl)
+            val width = ChipFadeWidth.toPx().coerceAtMost(size.width / 2f)
+            if (left > 0f) {
+                drawRect(
+                    Brush.horizontalGradient(0f to Color.Black.copy(alpha = 1f - left), 1f to Color.Black, startX = 0f, endX = width),
+                    size = Size(width, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (right > 0f) {
+                drawRect(
+                    Brush.horizontalGradient(
+                        0f to Color.Black,
+                        1f to Color.Black.copy(alpha = 1f - right),
+                        startX = size.width - width,
+                        endX = size.width,
+                    ),
+                    topLeft = Offset(size.width - width, 0f),
+                    size = Size(width, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+}
+
+/** The start and end fades of one chip row; [ready] once they follow the row's first measured state. */
+private class EdgeFade {
+    val start = Animatable(0f)
+    val end = Animatable(0f)
+    var ready by mutableStateOf(false)
 }
 
 /**
