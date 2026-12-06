@@ -99,6 +99,14 @@ object Motion {
     /** Size and place changes of the bar and the green button. */
     fun <T> bar(): SpringSpec<T> = spring(dampingRatio = BarDamping, stiffness = BarStiffness)
 
+    // Home's category row pinned under the status bar (HomeScreen): only the glass behind it moves.
+
+    /** The glass pouring down from the status bar behind the pinned row, with the [Enter] easing. */
+    const val PinCurtainIn = 450
+
+    /** The glass pulling back up when the row scrolls on with the list, with the [Exit] easing. */
+    const val PinCurtainOut = 250
+
     /** Items arriving one after another: this much later per item… */
     const val StaggerMillis = 25
 
