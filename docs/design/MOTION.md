@@ -58,6 +58,7 @@ nothing grows out of a button like an app launching.
 | `Motion.bar()` (`BarDamping`, `BarStiffness`) | spring, damping 0.7, stiffness 200 (settles in about 450 ms, a slight overshoot) | Home's bottom bar and the green button changing shape |
 | `Motion.BarFade` | 270 ms | Opacity in the bottom bar (faster than its size) |
 | `Motion.BarSettingsSlide`, `BarSettingsDelay` | 200 ms, 100 ms | The highlight sliding to settings; settings opens 100 ms after the tap |
+| `Motion.PinCurtainIn`, `PinCurtainOut` | 450 ms with Enter, 250 ms with Exit | The glass pouring down behind Home's pinned category row, and pulling back up |
 
 Use the tokens. Don't write raw durations or easing curves in screens.
 
@@ -89,6 +90,7 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Empty states | Creative | The icon circle pops in, the text and button rise in after it. |
 | The "New category" button (Categories) | Creative | After scrolling down 48 dp the label fades out, then the button narrows to its icon toward the right edge. After scrolling up 48 dp (or at the top) it widens with a small spring, then the label fades in. |
 | Home's bottom bar | Creative | A floating glass bar (search, view switch, settings) with the green "+" next to it. Every change is one movement with `Motion.bar()`, opacity faster (`BarFade`); sizes and places come from `BottomBarLayout`. Scrolling changes nothing. Tapping search: the bar stretches across, the view switch and settings fold away, the green button shrinks into the end of the bar where a close button appears, and the honey highlight becomes the search field. Closing (the X or back) flows back. Tapping settings: the highlight slides there in 200 ms, and settings opens 100 ms after the tap; coming back it slides back to search. The view switch only crossfades its icon. Empty library: a round settings button; the first recipe unrolls it into the full bar and the green button pops in. |
+| Home's pinned category row | Creative | The title shows how many recipes are listed; the category chips and, after a thin divider, the category button share one row. Scrolling down, the row stops under the status bar when it reaches it, without sliding or jumping, and a glass strip (the bottom bar's glass, rounded bottom corners) pours down from the status bar behind it like a curtain (450 ms, Enter). Recipes blur under it and under the clock. Scrolling back up, the glass pulls back up (250 ms, Exit) and the row scrolls on with the list. Turning around mid-way goes on from where the glass is. The row itself never moves or fades, and the chips keep their sideways place. With "Remove animations", the glass shows and hides at once. |
 | A button that appears (Uncheck) | Creative | Pops in with a small bounce; fades out when it's no longer needed. |
 | Pressing buttons | Creative | A subtle squish to 96 % that springs back. |
 

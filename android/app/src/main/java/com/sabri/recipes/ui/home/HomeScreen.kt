@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +45,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -54,14 +54,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -80,6 +83,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -95,8 +101,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
@@ -132,6 +140,7 @@ import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.RecipeOpening
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -162,6 +171,16 @@ class HomeViewModel(repo: RecipeRepository) : ViewModel() {
 }
 
 private val SidePadding = 20.dp
+
+/** Space above and below the category row in the list. */
+private val CategoryRowTop = 14.dp
+private val CategoryRowBottom = 18.dp
+
+/** The category row's usual height (a 48 dp chip or button), until it has been measured. */
+private val CategoryRowHeight = 48.dp
+
+/** The pinned row's glass reaches this far below the row. */
+private val PinnedGlassBelow = 10.dp
 
 /** The bar sits this far above the navigation bar (or the keyboard). */
 private val BarBottom = 28.dp
@@ -272,6 +291,31 @@ fun HomeScreen(
         }
     }
 
+    // The category row pins under the status bar once it reaches it (issue #66). While pinned, the
+    // strip over the list (PinnedCategoryRow) shows the row, and the list only keeps its place, so
+    // there's only ever one row for taps and TalkBack. Each of the two has its own LazyRow state; the
+    // sideways position is copied over when the row pins and back when it unpins.
+    val listChips = rememberLazyListState()
+    var categoryRowHeight by rememberSaveable { mutableIntStateOf(0) }
+    val rowHeight = categoryRowHeight.takeIf { it > 0 } ?: with(density) { CategoryRowHeight.roundToPx() }
+    val statusBarHeight = WindowInsets.statusBars.getTop(density)
+    val rowTopInItem = with(density) { CategoryRowTop.roundToPx() }
+    val chipsIndex = if (notice != null) 2 else 1
+    val canPin = list != null && !libraryEmpty
+    val pinned by remember(canPin, statusBarHeight, rowTopInItem, chipsIndex) {
+        derivedStateOf {
+            val visible = grid.layoutInfo.visibleItemsInfo
+            val chips = visible.firstOrNull { it.key == "chips" }
+            canPin && HomePin.isPinned(
+                chipsTop = chips?.let { it.offset.y + rowTopInItem },
+                // Before the first layout only the restored scroll position is known.
+                chipsAboveScreen = if (visible.isEmpty()) grid.firstVisibleItemIndex > chipsIndex
+                else chips == null && visible.first().key.let { it != "header" && it != "notice" },
+                statusBarHeight = statusBarHeight,
+            )
+        }
+    }
+
     /** The bottom of the chips row in the grid (px), so the crossfade leaves the chips' own motion alone. */
     fun chipsBottom(): Float =
         grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chips" }?.let { (it.offset.y + it.size.height).toFloat() } ?: 0f
@@ -362,6 +406,8 @@ fun HomeScreen(
         if (homeTransition?.currentState == EnterExitState.Visible && homeTransition.targetState == EnterExitState.Visible) opened = null
     }
 
+    val chipLabels = categories.map { it.id to "${it.emoji} ${it.name}".trim() }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -378,7 +424,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 fullWidth("header") {
-                    Header(onCategories = onCategories)
+                    Header(count = list?.size?.takeIf { !libraryEmpty })
                 }
                 notice?.let { text ->
                     fullWidth("notice") {
@@ -400,11 +446,21 @@ fun HomeScreen(
                 }
                 if (!libraryEmpty) {
                     fullWidth("chips") {
-                        CategoryChips(
-                            categories = categories.map { it.id to "${it.emoji} ${it.name}".trim() },
-                            selected = selected,
-                            onSelect = ::filter,
-                        )
+                        Box(Modifier.padding(top = CategoryRowTop, bottom = CategoryRowBottom)) {
+                            if (pinned) {
+                                // The strip over the list shows the row now; this only keeps its place.
+                                Spacer(Modifier.fillMaxWidth().height(with(density) { rowHeight.toDp() }))
+                            } else {
+                                CategoryRow(
+                                    categories = chipLabels,
+                                    selected = selected,
+                                    onSelect = ::filter,
+                                    onCategories = onCategories,
+                                    chips = listChips,
+                                    modifier = Modifier.onSizeChanged { categoryRowHeight = it.height },
+                                )
+                            }
+                        }
                     }
                 }
                 when {
@@ -466,6 +522,23 @@ fun HomeScreen(
                     .windowInsetsTopHeight(WindowInsets.statusBars)
                     .background(MaterialTheme.colorScheme.background),
             )
+            if (canPin) {
+                PinnedCategoryRow(pinned = pinned, rowHeight = rowHeight, hazeState = hazeState) {
+                    // Starts where the list's row is, before its first frame; hands its place back when it goes.
+                    val stripChips = remember { LazyListState(listChips.firstVisibleItemIndex, listChips.firstVisibleItemScrollOffset) }
+                    DisposableEffect(stripChips) {
+                        onDispose { listChips.requestScrollToItem(stripChips.firstVisibleItemIndex, stripChips.firstVisibleItemScrollOffset) }
+                    }
+                    CategoryRow(
+                        categories = chipLabels,
+                        selected = selected,
+                        onSelect = ::filter,
+                        onCategories = onCategories,
+                        chips = stripChips,
+                        modifier = Modifier.onSizeChanged { categoryRowHeight = it.height },
+                    )
+                }
+            }
             if (list != null) {
                 BottomBar(
                     mode = barMode,
@@ -500,25 +573,130 @@ private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit
     }
 }
 
+/**
+ * "My recipes" and how many recipes Home shows right now, following the category and the search.
+ * [count] is null while the list loads and when nothing is saved yet. Search, the view switch and
+ * settings are in the bar at the bottom; the category button is at the end of the chip row.
+ */
 @Composable
-private fun Header(onCategories: () -> Unit) {
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
-        // The icon sits 8 dp from the edge, closer than the content's 20 dp. Search, the view switch
-        // and settings are in the bar at the bottom.
-        Row(Modifier.fillMaxWidth().offset(x = 12.dp), horizontalArrangement = Arrangement.End) {
-            CookIconButton(onClick = onCategories) { CookIcon(R.drawable.ic_tag, "Categories") }
-        }
+private fun Header(count: Int?) {
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp)) {
         Text("My recipes", style = MaterialTheme.typography.displaySmall)
+        if (count != null) {
+            Text(
+                if (count == 1) "1 recipe" else "$count recipes",
+                Modifier.padding(top = 2.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+}
+
+/**
+ * The category chips, then a thin divider and the category button (issue #66). The chips scroll
+ * sideways out under the left edge of the screen; the divider and the button stay where they are.
+ * The same row shows in the list and, pinned under the status bar, in [PinnedCategoryRow].
+ */
+@Composable
+private fun CategoryRow(
+    categories: List<Pair<Long, String>>,
+    selected: Long?,
+    onSelect: (Long?) -> Unit,
+    onCategories: () -> Unit,
+    chips: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    // Reaches past the side padding: the chips to the left edge, the button 8 dp from the right one.
+    Row(modifier.bleed(SidePadding), verticalAlignment = Alignment.CenterVertically) {
+        CategoryChips(categories, selected, onSelect, chips, Modifier.weight(1f))
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        Spacer(Modifier.width(4.dp))
+        CookIconButton(onClick = onCategories) { CookIcon(R.drawable.ic_tag, "Categories") }
+        Spacer(Modifier.width(8.dp))
+    }
+}
+
+/**
+ * The category row pinned under the status bar, over the list (issue #66). When it pins, a glass
+ * strip pours down from the status bar behind it, top to bottom like a curtain; when it unpins, the
+ * glass pulls back up. The row itself doesn't move: it sits exactly where the list's row was at that
+ * moment. [rowHeight] (px) sizes the glass, so it grows with the row at large font sizes.
+ *
+ * [row] is only composed while [pinned]. An invisible row on top would still catch taps and be read
+ * by TalkBack.
+ */
+@Composable
+private fun PinnedCategoryRow(pinned: Boolean, rowHeight: Int, hazeState: HazeState, row: @Composable () -> Unit) {
+    val reduce = LocalReduceMotion.current
+    // How far the glass has come down, 0 to 1. Turning around mid-way goes on from where it is.
+    val curtain = remember { Animatable(if (pinned) 1f else 0f) }
+    LaunchedEffect(pinned, reduce) {
+        val target = if (pinned) 1f else 0f
+        if (!Motion.extras(reduce)) {
+            curtain.snapTo(target)
+        } else {
+            curtain.animateTo(
+                target,
+                if (pinned) Motion.tween(Motion.PinCurtainIn, Motion.Enter) else Motion.tween(Motion.PinCurtainOut, Motion.Exit),
+            )
+        }
+    }
+    val glassShown by remember { derivedStateOf { curtain.value > 0f } }
+    val glassShape = MaterialTheme.shapes.extraLarge.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
+    val glass = homeGlass()
+    val statusBar = WindowInsets.statusBars
+    val edge = homeGlassEdge()
+    Box(Modifier.fillMaxWidth()) {
+        if (pinned || glassShown) {
+            Box(
+                Modifier
+                    // From the top of the screen (behind the status bar) to a little below the row. The
+                    // top and sides reach 1 dp past the screen, so the light edge only shows at the bottom.
+                    .layout { measurable, constraints ->
+                        val past = 1.dp.roundToPx()
+                        val height = statusBar.getTop(this) + rowHeight + PinnedGlassBelow.roundToPx()
+                        val glassBox = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * past, height + past))
+                        layout(constraints.maxWidth, height) { glassBox.place(-past, -past) }
+                    }
+                    // Only the top part shows, and the rounded corners belong to its moving bottom edge.
+                    // The layer clips everything below it, the blur included.
+                    .graphicsLayer {
+                        shape = Curtain(glassShape, curtain.value)
+                        clip = true
+                        shadowElevation = HomeGlassShadow.toPx()
+                    }
+                    .hazeEffect(hazeState, glass)
+                    .border(1.dp, edge, glassShape),
+            )
+        }
+        if (pinned) {
+            Box(Modifier.statusBarsPadding().padding(horizontal = SidePadding)) { row() }
+        }
+    }
+}
+
+/** The top [progress] of a box in [shape]: the curtain of glass coming down. */
+private class Curtain(private val shape: Shape, private val progress: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        shape.createOutline(Size(size.width, size.height * progress.coerceIn(0f, 1f)), layoutDirection, density)
 }
 
 /** Category filter. The selected chip is yellow, bold and has a check mark, so color isn't the only sign. */
 @Composable
-private fun CategoryChips(categories: List<Pair<Long, String>>, selected: Long?, onSelect: (Long?) -> Unit) {
+private fun CategoryChips(
+    categories: List<Pair<Long, String>>,
+    selected: Long?,
+    onSelect: (Long?) -> Unit,
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+) {
     LazyRow(
-        // Bleed to the screen edges, so chips scroll out under the side padding.
-        modifier = Modifier.bleed(SidePadding).padding(top = 6.dp, bottom = 10.dp),
-        contentPadding = PaddingValues(horizontal = SidePadding, vertical = 8.dp),
+        modifier = modifier,
+        state = state,
+        // The chips start at the side padding and scroll out under the screen's left edge.
+        contentPadding = PaddingValues(start = SidePadding, end = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "all") { CategoryChip("All", selected == null) { onSelect(null) } }
