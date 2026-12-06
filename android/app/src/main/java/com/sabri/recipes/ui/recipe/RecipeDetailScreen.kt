@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -73,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -580,28 +579,79 @@ private fun RecipeSheet(
     }
 }
 
-/** "Prep 10 min · Cook 15 min · author · Dinner, Pasta". Tapping the categories opens the picker. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * "Prep 10 min · Cook 15 min · author · Dinner, Pasta". Tapping the categories opens the picker.
+ * When the categories don't fit next to the info, they move to their own line and the dot is left
+ * out (see [MetaLineLayout]).
+ */
 @Composable
 private fun MetaLine(item: RecipeWithDetails, onPickCategories: () -> Unit) {
     val r = item.recipe
     val info = RecipeSummary.detailLine(r.prepMinutes, r.cookMinutes, r.author)
     val categories = item.categories.joinToString(", ") { "${it.emoji} ${it.name}".trim() }
     val style = MaterialTheme.typography.bodyMedium
-    FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-        if (info.isNotEmpty()) {
-            Text("$info · ", Modifier.align(Alignment.CenterVertically), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val infoColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Layout(
+        content = {
+            if (info.isNotEmpty()) {
+                Text(info, style = style, color = infoColor)
+                // Decoration only: TalkBack shouldn't read out "dot".
+                Text(" · ", Modifier.clearAndSetSemantics {}, style = style, color = infoColor)
+            }
+            Text(
+                categories.ifEmpty { "Add to category" },
+                Modifier.clip(MaterialTheme.shapes.extraSmall)
+                    .clickable(onClickLabel = "Change categories", role = Role.Button, onClick = onPickCategories)
+                    .minimumInteractiveComponentSize(),
+                style = style,
+                fontWeight = if (categories.isEmpty()) FontWeight.Bold else null,
+                color = if (categories.isEmpty()) MaterialTheme.colorScheme.primary else infoColor,
+            )
+        },
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+    ) { measurables, constraints ->
+        val maxWidth = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        if (measurables.size == 1) {
+            // No info: just the categories.
+            val categoriesPlaceable = measurables[0].measure(loose)
+            return@Layout layout(
+                constraints.constrainWidth(maxWidth),
+                constraints.constrainHeight(categoriesPlaceable.height),
+            ) { categoriesPlaceable.placeRelative(0, 0) }
         }
-        Text(
-            categories.ifEmpty { "Add to category" },
-            Modifier.align(Alignment.CenterVertically)
-                .clip(MaterialTheme.shapes.extraSmall)
-                .clickable(onClickLabel = "Change categories", role = Role.Button, onClick = onPickCategories)
-                .minimumInteractiveComponentSize(),
-            style = style,
-            fontWeight = if (categories.isEmpty()) FontWeight.Bold else null,
-            color = if (categories.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val (infoMeasurable, separatorMeasurable, categoriesMeasurable) = measurables
+        val infoWidth = infoMeasurable.maxIntrinsicWidth(Constraints.Infinity)
+        val separatorWidth = separatorMeasurable.maxIntrinsicWidth(Constraints.Infinity)
+        val categoriesWidth = categoriesMeasurable.maxIntrinsicWidth(Constraints.Infinity)
+        if (MetaLineLayout.fitsOnOneLine(infoWidth, separatorWidth, categoriesWidth, maxWidth)) {
+            // One line: side by side, each centred vertically in the tallest child's height.
+            val placeables = listOf(
+                infoMeasurable.measure(loose.copy(maxWidth = infoWidth)),
+                separatorMeasurable.measure(loose.copy(maxWidth = separatorWidth)),
+                categoriesMeasurable.measure(loose.copy(maxWidth = categoriesWidth)),
+            )
+            val height = placeables.maxOf { it.height }
+            layout(constraints.constrainWidth(maxWidth), constraints.constrainHeight(height)) {
+                var x = 0
+                placeables.forEach {
+                    it.placeRelative(x, (height - it.height) / 2)
+                    x += it.width
+                }
+            }
+        } else {
+            // Two lines: info on top (wrapping inside itself if it's very long), categories below,
+            // and no separator at all.
+            val infoPlaceable = infoMeasurable.measure(loose)
+            val categoriesPlaceable = categoriesMeasurable.measure(loose)
+            layout(
+                constraints.constrainWidth(maxWidth),
+                constraints.constrainHeight(infoPlaceable.height + categoriesPlaceable.height),
+            ) {
+                infoPlaceable.placeRelative(0, 0)
+                categoriesPlaceable.placeRelative(0, infoPlaceable.height)
+            }
+        }
     }
 }
 
