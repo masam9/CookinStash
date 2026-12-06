@@ -7,10 +7,10 @@
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84)](https://github.com/masam9/CookinStash/releases/latest)
 
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="200" alt="My recipes, filtered by a category">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.jpg" width="200" alt="Reading a recipe from a video">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.jpg" width="200" alt="A recipe with the ingredient checklist">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.jpg" width="200" alt="Settings in dark mode with the 9 colors">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="23%" alt="My recipes, filtered by a category">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.jpg" width="23%" alt="Reading a recipe from a video">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.jpg" width="23%" alt="A recipe with the ingredient checklist">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.jpg" width="23%" alt="Settings in dark mode with the 9 colors">
 </p>
 
 You found a great recipe in a video, but the ingredients are hidden in a long caption, flash by on
