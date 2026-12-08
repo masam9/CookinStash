@@ -18,8 +18,9 @@ on:
         type: boolean
         default: false
 
+# Read-only by default. Only the release job below gets write access, to create the release.
 permissions:
-  contents: write # needed to create the release on tag pushes
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -33,6 +34,11 @@ jobs:
         working-directory: android
     env:
       IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') }}
+    # For the release job.
+    outputs:
+      is_release: ${{ steps.version.outputs.is_release }}
+      version: ${{ steps.version.outputs.name }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,6 +57,7 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "tag=v$name" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
           echo "App version $name (code $code)"
           if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$name" ]; then
             echo "::error::Tag $GITHUB_REF_NAME doesn't match versionName $name in app/build.gradle.kts"
@@ -124,13 +131,28 @@ jobs:
             ${{ steps.apk.outputs.file }}
             ${{ steps.apk.outputs.file }}.sha256
 
+  # Creating the release is the only thing that needs write access, so it runs on its own. It
+  # publishes the APK the build job signed and uploaded; it signs nothing and gets no secrets.
+  release:
+    needs: build
+    if: needs.build.outputs.is_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4 # for CHANGELOG.md
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cookinstash-v${{ needs.build.outputs.version }}
+          path: android
+
       - name: Publish GitHub Release
-        if: env.IS_RELEASE == 'true'
-        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.name }}
-          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
+          APK: android/cookinstash-v${{ needs.build.outputs.version }}.apk
         run: |
           # Release notes = the "## [x.y.z]" section of CHANGELOG.md
           awk -v v="$VERSION" '
@@ -144,7 +166,7 @@ jobs:
           fi
           # Creates the tag on this commit if it doesn't exist yet (Run workflow button).
           gh release create "$TAG" \
-            "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
+            "$APK" "$APK.sha256" \
             --title "CookinStash $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --target "$GITHUB_SHA"

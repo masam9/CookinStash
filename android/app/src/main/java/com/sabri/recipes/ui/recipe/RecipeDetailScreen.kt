@@ -143,7 +143,10 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var servings by rememberSaveable(recipeId) { mutableStateOf<Int?>(null) }
     var roll by remember { mutableStateOf(Motion.Roll.NONE) }
-    var checked by rememberSaveable(recipeId) { mutableStateOf(setOf<Long>()) }
+    // Ticked ingredients are kept per recipe (CheckedIngredients), so they stay after leaving the
+    // recipe or closing the app. Read right away, so they're there in the first frame and the tick
+    // animation doesn't play when the recipe opens.
+    var checked by remember(recipeId) { mutableStateOf(repo.checkedIngredients(recipeId)) }
     var confirmDelete by remember { mutableStateOf(false) }
     var pickCategories by remember { mutableStateOf(false) }
     val app = appContainer()
@@ -193,6 +196,10 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
             val base = r.servings
             val current = servings ?: base
             if (tab == 1) KeepScreenOn() // cooking mode while the steps are shown
+            // Only ticks of this recipe's current ingredients count; stale ones are dropped from the store.
+            val ingredientIds = item.ingredients.map { it.id }
+            val shownChecked = checked.filterTo(mutableSetOf()) { it in ingredientIds }
+            LaunchedEffect(recipeId, ingredientIds) { checked = repo.pruneChecked(recipeId, ingredientIds) }
 
             val line = if (pictureUrl != null) (buttonsBottomPx - boxTopPx).coerceAtLeast(0) else 0
             val minTabHeight = with(density) {
@@ -230,9 +237,12 @@ fun RecipeDetailScreen(recipeId: Long, onBack: () -> Unit, onEdit: () -> Unit, o
                         roll = Motion.rollDirection(current, it)
                         servings = it
                     },
-                    checked = checked,
-                    onToggle = { id -> checked = if (id in checked) checked - id else checked + id },
-                    onClearChecks = { checked = emptySet() },
+                    checked = shownChecked,
+                    onToggle = { id -> checked = repo.toggleChecked(recipeId, id) },
+                    onClearChecks = {
+                        repo.clearChecked(recipeId)
+                        checked = emptySet()
+                    },
                     onCopy = { copyList(context, item, base, current) },
                     onOpenSource = { r.sourceUrl?.let { openUrl(context, it) } },
                     onPickCategories = { pickCategories = true },

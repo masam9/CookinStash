@@ -3,6 +3,7 @@ package com.sabri.recipes
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.sabri.recipes.data.CheckedIngredients
 import com.sabri.recipes.data.LocalExtractor
 import com.sabri.recipes.data.PictureStore
 import com.sabri.recipes.data.RecipeRepository
@@ -40,7 +41,7 @@ class RecipeApp : Application() {
     val extractor by lazy { LocalExtractor(ytDlp, gemini, cacheDir) }
     /** Recipe pictures kept on the phone, one file per recipe (see PictureStore). */
     val pictures by lazy { PictureStore(File(filesDir, "pictures"), PictureStore.httpClient()) }
-    val repository by lazy { RecipeRepository(database, extractor, pictures) }
+    val repository by lazy { RecipeRepository(database, extractor, pictures, CheckedIngredients(this)) }
 
     @Volatile private var startedActivities = 0
 
