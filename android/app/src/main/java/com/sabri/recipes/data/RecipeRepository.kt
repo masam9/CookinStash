@@ -18,6 +18,7 @@ class RecipeRepository(
     private val db: AppDatabase,
     private val extractor: LocalExtractor,
     private val pictures: PictureStore,
+    private val checked: CheckedIngredients,
 ) {
     private val recipes = db.recipeDao()
     private val categories = db.categoryDao()
@@ -87,15 +88,33 @@ class RecipeRepository(
         )
     }
 
+    /**
+     * Saving an edited recipe clears its ticks: its ingredients get new ids, and old ticks could land
+     * on the wrong ingredient.
+     */
     suspend fun saveEdited(recipe: RecipeEntity, ingredients: List<IngredientEntity>): Long =
-        if (recipe.id == 0L) recipes.insertFull(recipe, ingredients)
-        else recipes.replaceFull(recipe, ingredients).let { recipe.id }
+        if (recipe.id == 0L) {
+            recipes.insertFull(recipe, ingredients)
+        } else {
+            recipes.replaceFull(recipe, ingredients)
+            checked.clear(recipe.id)
+            recipe.id
+        }
 
-    /** Deletes the recipe, then its picture. A picture left behind is cleaned up by the next picture sync. */
+    /** Deletes the recipe, then its ticks and its picture. A picture left behind is cleaned up by the next picture sync. */
     suspend fun delete(id: Long) {
         recipes.deleteRecipe(id)
+        checked.clear(id)
         pictures.delete(id)
     }
+
+    // Ticked ingredients (see CheckedIngredients). Read right away, without waiting, so a recipe has
+    // its ticks in its very first frame.
+
+    fun checkedIngredients(recipeId: Long): Set<Long> = checked.get(recipeId)
+    fun toggleChecked(recipeId: Long, ingredientId: Long): Set<Long> = checked.toggle(recipeId, ingredientId)
+    fun clearChecked(recipeId: Long) = checked.clear(recipeId)
+    fun pruneChecked(recipeId: Long, ingredientIds: Collection<Long>): Set<Long> = checked.prune(recipeId, ingredientIds)
     suspend fun setCategories(recipeId: Long, ids: Collection<Long>) = recipes.setCategories(recipeId, ids)
 
     suspend fun addCategory(name: String, emoji: String): Long =

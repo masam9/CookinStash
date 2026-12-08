@@ -14,6 +14,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ### Fixed
 - On a recipe, a long author name no longer leaves a stray dot at the end of the line
+- Ticked ingredients now stay ticked when you leave a recipe and come back
 
 ## [0.7.2] - 2026-12-03
 
