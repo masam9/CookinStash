@@ -106,8 +106,10 @@ anything extra, but it helps me keep working on the app.
 CookinStash is written in Kotlin with Jetpack Compose. [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 reads the post and Gemini turns it into a recipe. To build it yourself, see [docs/SETUP.md](docs/SETUP.md).
 
-Bug reports and ideas are welcome in [Issues](https://github.com/masam9/CookinStash/issues). I decide
-what goes into the app, so please open an issue before you start on a pull request.
+Found a bug? Open an [issue](https://github.com/masam9/CookinStash/issues/new/choose). Questions and ideas go to
+[Discussions](https://github.com/masam9/CookinStash/discussions). Want to help with code? Read
+[CONTRIBUTING.md](CONTRIBUTING.md) first. I decide what goes into the app, so please open an issue or
+a discussion before you start on a pull request.
 
 I build CookinStash myself with the help of AI coding tools. I plan, design, review and test every
 change.

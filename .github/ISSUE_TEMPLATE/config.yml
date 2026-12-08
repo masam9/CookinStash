@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question
+    url: https://github.com/masam9/CookinStash/discussions/categories/q-a
+    about: Ask how something works or get help with setup.
+  - name: Idea
+    url: https://github.com/masam9/CookinStash/discussions/categories/ideas
+    about: Suggest a feature or a change.
+  - name: Security problem
+    url: https://github.com/masam9/CookinStash/security/policy
+    about: Please report security problems privately.
