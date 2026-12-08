@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in CookinStash doesn't work as it should.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please never post your Gemini API key, and check screenshots before you add them.
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: "Android Settings → Apps → CookinStash (at the bottom), or the APK name."
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      placeholder: Samsung Galaxy S23
+    validations:
+      required: true
+  - type: dropdown
+    id: android-version
+    attributes:
+      label: Android version
+      options:
+        - "12"
+        - "13"
+        - "14"
+        - "15"
+        - "16"
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where was the video from?
+      options:
+        - TikTok
+        - Instagram
+        - YouTube
+        - Not about a video
+        - Other
+    validations:
+      required: false
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: "1. … 2. … 3. …"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag pictures in here. Hide your Gemini key first.
+    validations:
+      required: false
+  - type: checkboxes
+    id: no-key
+    attributes:
+      label: Your Gemini API key
+      options:
+        - label: My screenshots and text don't show my Gemini API key.
+          required: true
