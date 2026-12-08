@@ -93,11 +93,43 @@ object Motion {
     /** The honey highlight sliding to settings and back: fast, so settings can open right away. */
     const val BarSettingsSlide = 200
 
-    /** Settings starts opening this long after the tap, while the highlight is still sliding. */
-    const val BarSettingsDelay = 100
-
     /** Size and place changes of the bar and the green button. */
     fun <T> bar(): SpringSpec<T> = spring(dampingRatio = BarDamping, stiffness = BarStiffness)
+
+    // Settings as a glass sheet over the current screen (SettingsSheet in ui/settings).
+
+    /** How much the settings sheet bounces past its place when it comes up: a little (about 3 %)… */
+    const val SheetDamping = 0.75f
+
+    /** …and it's settled after about 450 ms, like the 520 ms overshooting curve of the sketch. */
+    const val SheetStiffness = 280f
+
+    /** The settings sheet coming up, and springing back after a short drag. */
+    fun <T> sheet(): SpringSpec<T> = spring(dampingRatio = SheetDamping, stiffness = SheetStiffness)
+
+    /** The screen behind the sheet shrinking, rounding, blurring and dimming, with the [Enter] easing. */
+    const val SheetBehindIn = 480
+
+    /** Closing: the sheet slides off and the screen behind comes back, with the [Exit] easing. */
+    const val SheetClose = 260
+
+    /** Each section in the sheet rises [SheetRiseDp] while fading in, with the [Enter] easing… */
+    const val SheetRise = 360
+
+    /** …the first one this long after the tap… */
+    const val SheetRiseStart = 140
+
+    /** …and each next one this much later. */
+    const val SheetRiseStep = 40
+
+    /** How far a section in the sheet rises, in dp. */
+    const val SheetRiseDp = 16
+
+    /** The color circles in the sheet pop in ([pop]) one after another, from this long after the tap… */
+    const val SheetPopStart = 200
+
+    /** …this much apart. */
+    const val SheetPopStep = 28
 
     // Home's category row pinned under the status bar (HomeScreen): only the glass behind it moves.
 

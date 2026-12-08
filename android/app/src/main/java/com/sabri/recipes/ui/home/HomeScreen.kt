@@ -123,9 +123,7 @@ import com.sabri.recipes.data.db.RecipeWithDetails
 import com.sabri.recipes.domain.RecipeSummary
 import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.LocalScreenScope
-import com.sabri.recipes.ui.LocalTopRoute
 import com.sabri.recipes.ui.PictureOrigin
-import com.sabri.recipes.ui.Routes
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CategorySwitch
 import com.sabri.recipes.ui.components.ContentSwitch
@@ -143,6 +141,7 @@ import com.sabri.recipes.ui.components.rememberListCrossfade
 import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.riseIn
 import com.sabri.recipes.ui.components.squish
+import com.sabri.recipes.ui.settings.LocalSettingsSheet
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.RecipeOpening
@@ -247,18 +246,18 @@ fun HomeScreen(
     val shift = with(density) { ContentSwitch.ShiftDp.dp.roundToPx() }
 
     // The floating glass bar at the bottom (BottomBar): search, the view switch and settings, with the
-    // green add button next to it. It keeps its size while scrolling. Saved, so coming back from
-    // settings the highlight slides back to search.
+    // green add button next to it. It keeps its size while scrolling. Saved, so after a rotation with
+    // settings open the highlight is still on settings.
     var barMode by rememberSaveable { mutableStateOf(BottomBarLayout.Mode.REST) }
     val hazeState = remember { HazeState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    // Back on Home: the highlight slides back to search, and settings can be tapped again. Keyed on the
-    // top route, not on Home being composed anew: going back before settings had fully opened, Home
-    // never left, and the bar stayed in its settings state, which ignores further taps on settings.
-    val topRoute = LocalTopRoute.current
-    LaunchedEffect(topRoute) {
-        if (topRoute == Routes.HOME && barMode == BottomBarLayout.Mode.SETTINGS) barMode = BottomBarLayout.Mode.REST
+    // The settings sheet closing (however it's closed): the highlight slides back to search right away,
+    // and settings can be tapped again. In its settings state the bar ignores taps on settings.
+    val settingsSheet = LocalSettingsSheet.current
+    val settingsOpen = settingsSheet?.isOpen == true
+    LaunchedEffect(settingsOpen) {
+        if (!settingsOpen && barMode == BottomBarLayout.Mode.SETTINGS) barMode = BottomBarLayout.Mode.REST
     }
 
     fun openSearch() {
@@ -274,14 +273,11 @@ fun HomeScreen(
     }
     BackHandler(enabled = barMode == BottomBarLayout.Mode.SEARCH) { closeSearch() }
 
-    /** The highlight slides over to settings, and settings starts opening while it's still sliding. */
+    /** Settings opens right on the tap; the highlight slides over to it at the same time. */
     fun openSettings() {
         if (barMode == BottomBarLayout.Mode.SETTINGS) return
         barMode = BottomBarLayout.Mode.SETTINGS
-        scope.launch {
-            if (Motion.extras(reduce)) delay(Motion.BarSettingsDelay.toLong())
-            onSettings()
-        }
+        onSettings()
     }
 
     // The notice stays in the list while it fades out after OK, then the gap closes.

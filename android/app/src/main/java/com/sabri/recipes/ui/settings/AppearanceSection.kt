@@ -63,40 +63,57 @@ private const val PerRow = 5
  * Settings → Appearance: the mode (System / Light / Dark) and the color. Both are saved and
  * applied the moment they are tapped; the Save button further down is only for the Gemini fields.
  * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal); choosing
- * what's already selected, or a mode that doesn't change the colors, has no circle.
+ * what's already selected, or a mode that doesn't change the colors, has no circle. While [arriving]
+ * (the settings sheet coming up), the heading, the mode and the colors rise in as sections 0 to 2 and
+ * the circles pop in one after another.
  */
 @Composable
-fun AppearanceSection(color: AppColor, mode: AppMode, onColor: (AppColor) -> Unit, onMode: (AppMode) -> Unit) {
+fun AppearanceSection(
+    color: AppColor,
+    mode: AppMode,
+    onColor: (AppColor) -> Unit,
+    onMode: (AppMode) -> Unit,
+    arriving: Boolean = false,
+) {
     val reveal = LocalThemeReveal.current
     val dark = LocalAppDarkTheme.current
     val systemDark = isSystemInDarkTheme()
     fun change(from: Offset?, apply: () -> Unit) = reveal?.change(from, apply) ?: apply()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeading("Appearance")
+        SectionHeading("Appearance", Modifier.sheetRise(arriving, 0))
 
-        GroupLabel("Mode")
-        val modes = AppMode.entries
-        val modeControl = remember { arrayOfNulls<LayoutCoordinates>(1) }
-        SegmentedControl(
-            selected = modes.indexOf(mode),
-            labels = modes.map { it.label },
-            onSelect = { i ->
-                val next = modes[i]
-                when {
-                    next == mode -> Unit
-                    // "System" while the phone already has the same mode: the colors stay, no circle.
-                    next.isDark(systemDark) == dark -> onMode(next)
-                    else -> change(segmentCenter(modeControl[0], i, modes.size)) { onMode(next) }
-                }
-            },
-            modifier = Modifier.onPlaced { modeControl[0] = it },
-            role = Role.RadioButton,
-            checkMark = true,
-        )
+        Section(arriving, 1) {
+            GroupLabel("Mode")
+            val modes = AppMode.entries
+            val modeControl = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            SegmentedControl(
+                selected = modes.indexOf(mode),
+                labels = modes.map { it.label },
+                onSelect = { i ->
+                    val next = modes[i]
+                    when {
+                        next == mode -> Unit
+                        // "System" while the phone already has the same mode: the colors stay, no circle.
+                        next.isDark(systemDark) == dark -> onMode(next)
+                        else -> change(segmentCenter(modeControl[0], i, modes.size)) { onMode(next) }
+                    }
+                },
+                modifier = Modifier.onPlaced { modeControl[0] = it },
+                role = Role.RadioButton,
+                checkMark = true,
+            )
+        }
 
-        GroupLabel("Color")
-        ColorGrid(AppColor.entries, selected = color, onSelect = { option, from -> if (option != color) change(from) { onColor(option) } })
-        Text(color.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section(arriving, 2) {
+            GroupLabel("Color")
+            ColorGrid(
+                AppColor.entries,
+                selected = color,
+                onSelect = { option, from -> if (option != color) change(from) { onColor(option) } },
+                arriving = arriving,
+            )
+            Text(color.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -110,18 +127,19 @@ private fun GroupLabel(text: String) {
  * one option is selected, so TalkBack reads e.g. "Rose water, selected, 3 of 9".
  */
 @Composable
-private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor, Offset?) -> Unit) {
+private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor, Offset?) -> Unit, arriving: Boolean) {
     val dark = LocalAppDarkTheme.current
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        colors.chunked(PerRow).forEach { row ->
+        colors.chunked(PerRow).forEachIndexed { rowIndex, row ->
             Row(Modifier.fillMaxWidth()) {
-                row.forEach { option ->
+                row.forEachIndexed { i, option ->
                     ColorOption(
                         option = option,
                         scheme = appColorScheme(option, dark),
                         selected = option == selected,
                         onClick = { from -> onSelect(option, from) },
                         modifier = Modifier.weight(1f),
+                        circleModifier = Modifier.sheetPop(arriving, rowIndex * PerRow + i),
                     )
                 }
                 // Keep the circles of a short last row the same width as above.
@@ -136,7 +154,14 @@ private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (App
  * the ring and the check pop in. [onClick] gets the circle's center (root coordinates).
  */
 @Composable
-private fun ColorOption(option: AppColor, scheme: ColorScheme, selected: Boolean, onClick: (Offset?) -> Unit, modifier: Modifier) {
+private fun ColorOption(
+    option: AppColor,
+    scheme: ColorScheme,
+    selected: Boolean,
+    onClick: (Offset?) -> Unit,
+    modifier: Modifier,
+    circleModifier: Modifier = Modifier,
+) {
     val reduce = LocalReduceMotion.current
     val press = rememberPress()
     val circle = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -157,7 +182,7 @@ private fun ColorOption(option: AppColor, scheme: ColorScheme, selected: Boolean
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(60.dp)
+            circleModifier.size(60.dp)
                 .onPlaced { circle[0] = it }
                 .squish(press)
                 .drawBehind {
