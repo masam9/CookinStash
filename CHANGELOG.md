@@ -11,6 +11,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 ### Changed
 - CookinStash now needs Android 12 or newer
 - The categories now stay at the top while you scroll, with the category button right next to them
+- Settings now slides up as a glass sheet over your recipes, and you can swipe it down to close it
 
 ### Fixed
 - On a recipe, a long author name no longer leaves a stray dot at the end of the line
