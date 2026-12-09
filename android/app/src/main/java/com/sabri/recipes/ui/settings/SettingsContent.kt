@@ -2,22 +2,15 @@ package com.sabri.recipes.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,7 +35,6 @@ import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
 import com.sabri.recipes.ui.components.CookTextButton
-import com.sabri.recipes.ui.components.CookTopBar
 import com.sabri.recipes.ui.components.EggGrowth
 import com.sabri.recipes.ui.components.FriedEgg
 import com.sabri.recipes.ui.components.LabeledField
@@ -51,6 +42,9 @@ import com.sabri.recipes.ui.components.LinkButton
 import com.sabri.recipes.ui.components.MainButton
 import com.sabri.recipes.ui.components.SecondaryButton
 import com.sabri.recipes.ui.components.SectionHeading
+import com.sabri.recipes.ui.components.popIn
+import com.sabri.recipes.ui.components.riseIn
+import com.sabri.recipes.ui.theme.Motion
 import kotlinx.coroutines.launch
 
 /** Shown in the model picker before "Load my models" is tapped. Any model id can also be typed. */
@@ -60,13 +54,18 @@ private val SUGGESTED_MODELS = listOf(
     GeminiModels.Model("gemini-flash-latest", "Gemini Flash · latest (experimental, can change without notice)"),
 )
 
+/**
+ * What's in the settings sheet ([SettingsSheetHost]): appearance, Gemini and the video reader.
+ * [modifier] makes it scroll. Messages show in [snackbar]. Save keeps the Gemini fields and closes the
+ * sheet ([onDone]). While [arriving], the sections rise in one after another and the color circles pop
+ * in ([sheetRise], [sheetPop]).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsContent(onDone: () -> Unit, snackbar: SnackbarHostState, arriving: Boolean, modifier: Modifier = Modifier) {
     val settings = appContainer().settings
     val ytDlp = appContainer().ytDlp
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
 
     val appColor by settings.appColor.collectAsState()
@@ -85,26 +84,22 @@ fun SettingsScreen(onBack: () -> Unit) {
         ytDlpVersion = runCatching { ytDlp.version() }.getOrElse { "unknown" }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { CookTopBar("Settings", onBack) },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            AppearanceSection(
-                color = appColor,
-                mode = appMode,
-                onColor = settings::setAppColor,
-                onMode = settings::setAppMode,
-            )
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Sections 0 to 2: the heading, the mode and the colors.
+        AppearanceSection(
+            color = appColor,
+            mode = appMode,
+            onColor = settings::setAppColor,
+            onMode = settings::setAppMode,
+            arriving = arriving,
+        )
 
-            // ── Gemini ──────────────────────────────────────────────
+        // ── Gemini ──────────────────────────────────────────────
+        Section(arriving, 3) {
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
             SectionHeading("Gemini AI")
+        }
+        Section(arriving, 4) {
             LabeledField(
                 label = "Gemini API key",
                 value = apiKey,
@@ -128,7 +123,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 R.drawable.ic_open_external,
                 onClick = { uriHandler.openUri("https://aistudio.google.com/apikey") },
             )
-
+        }
+        Section(arriving, 5) {
             // The model that will really be used (also shows a model the app switched to by itself).
             val using = model.trim().removePrefix("models/").let {
                 if (it.isEmpty()) "Using: ${Settings.DEFAULT_MODEL} (default)." else "Using: $it."
@@ -201,13 +197,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                 onClick = {
                     settings.geminiApiKey = apiKey
                     settings.geminiModel = model
-                    onBack()
+                    onDone()
                 },
             )
+        }
 
+        // ── yt-dlp (reads the posts) ───────────────────────────
+        Section(arriving, 6) {
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
-            // ── yt-dlp (reads the posts) ───────────────────────────
             SectionHeading("Video reader")
             Text(
                 "yt-dlp version ${ytDlpVersion ?: "…"}. Updates itself once a day on Wi-Fi. " +
@@ -239,3 +236,23 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 }
+
+/**
+ * One section of the settings sheet, spaced like the rest. While [arriving], it rises in as section
+ * [index] ([sheetRise]).
+ */
+@Composable
+internal fun Section(arriving: Boolean, index: Int, content: @Composable () -> Unit) {
+    Column(Modifier.sheetRise(arriving, index), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+}
+
+/** Section [index] of the sheet rising [Motion.SheetRiseDp] while it fades in, one after another. */
+@Composable
+internal fun Modifier.sheetRise(arriving: Boolean, index: Int): Modifier =
+    if (!arriving) this
+    else riseIn(Motion.SheetRiseStart + index * Motion.SheetRiseStep, Motion.SheetRiseDp.dp, Motion.SheetRise)
+
+/** Color circle [index] popping in ([Motion.pop]), one after another. */
+@Composable
+internal fun Modifier.sheetPop(arriving: Boolean, index: Int): Modifier =
+    if (!arriving) this else popIn(Motion.SheetPopStart + index * Motion.SheetPopStep)
