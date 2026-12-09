@@ -32,11 +32,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -310,59 +312,62 @@ private fun Sheet(offset: () -> Float, onClose: () -> Unit, onDrag: (Float) -> U
         runCatching { title.requestFocus() }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
-            .padding(top = SheetTopGap)
-            .offset { IntOffset(0, offset().roundToInt()) }
-            .semantics { paneTitle = "Settings" }
-            // Taps on the sheet's own empty space don't reach the dimmed area behind it.
-            .pointerInput(Unit) { detectTapGestures { } }
-            .clip(shape)
-            .background(colors.surface.copy(alpha = 0.86f))
-            .drawWithContent {
-                drawContent()
-                // A thin light edge along the rounded top only.
-                val outline = shape.createOutline(size, layoutDirection, this)
-                clipRect(bottom = SheetCorner.toPx()) { drawOutline(outline, edge, style = Stroke(1.dp.toPx())) }
-            },
-    ) {
-        // The handle and the header always move the sheet.
-        Column(Modifier.fillMaxWidth().draggable(dragState, Orientation.Vertical, onDragStopped = { velocity -> onRelease(velocity) })) {
-            Box(Modifier.fillMaxWidth().height(24.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(width = 36.dp, height = 4.dp)
-                        .background(colors.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                CookIconButton(onClick = onClose) { CookIcon(R.drawable.ic_back, "Back") }
-                Text(
-                    "Settings",
-                    Modifier.padding(start = 4.dp).semantics { heading() }.focusRequester(title).focusable(),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-            }
-        }
-        Box(
+    // Every text and icon without its own color gets onSurface, as the old screen's Scaffold gave it.
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+        Column(
             Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                // Above the navigation bar, and above the keyboard while it's open.
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                .padding(top = SheetTopGap)
+                .offset { IntOffset(0, offset().roundToInt()) }
+                .semantics { paneTitle = "Settings" }
+                // Taps on the sheet's own empty space don't reach the dimmed area behind it.
+                .pointerInput(Unit) { detectTapGestures { } }
+                .clip(shape)
+                .background(colors.surface.copy(alpha = SettingsSheetMotion.SheetGlassAlpha))
+                .drawWithContent {
+                    drawContent()
+                    // A thin light edge along the rounded top only.
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    clipRect(bottom = SheetCorner.toPx()) { drawOutline(outline, edge, style = Stroke(1.dp.toPx())) }
+                },
         ) {
-            SettingsContent(
-                onDone = onClose,
-                snackbar = snackbar,
-                arriving = Motion.extras(reduce),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(scrolling)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
-            )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            // The handle and the header always move the sheet.
+            Column(Modifier.fillMaxWidth().draggable(dragState, Orientation.Vertical, onDragStopped = { velocity -> onRelease(velocity) })) {
+                Box(Modifier.fillMaxWidth().height(24.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(width = 36.dp, height = 4.dp)
+                            .background(colors.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CookIconButton(onClick = onClose) { CookIcon(R.drawable.ic_back, "Back") }
+                    Text(
+                        "Settings",
+                        Modifier.padding(start = 4.dp).semantics { heading() }.focusRequester(title).focusable(),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    // Above the navigation bar, and above the keyboard while it's open.
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
+            ) {
+                SettingsContent(
+                    onDone = onClose,
+                    snackbar = snackbar,
+                    arriving = Motion.extras(reduce),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrolling)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
+                )
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
 }

@@ -6,11 +6,17 @@ package com.sabri.recipes.ui.settings
  * Offsets are pixels from the open place (0 = open, larger = further down).
  */
 internal object SettingsSheetMotion {
-    /** The screen behind, fully covered: 92 %, 28 dp corners, 6 dp blur, a 16 % scrim. */
+    /** The screen behind, fully covered: 92 %, 28 dp corners, 16 dp blur, a 16 % scrim. */
     const val BehindScale = 0.92f
     const val BehindCornerDp = 28f
-    const val BehindBlurDp = 6f
+    const val BehindBlurDp = 16f
     const val ScrimAlpha = 0.16f
+
+    /**
+     * How opaque the sheet's glass is (its `surface`). Calm enough that the screen behind doesn't
+     * ghost through, and text keeps 4.5:1 even over a white or black photo (ColorContrastTest).
+     */
+    const val SheetGlassAlpha = 0.94f
 
     /** Letting go further down than this closes the sheet… */
     const val CloseDistanceDp = 120f

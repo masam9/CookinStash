@@ -3,6 +3,7 @@ package com.sabri.recipes.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import com.sabri.recipes.domain.AppColor
+import com.sabri.recipes.ui.settings.SettingsSheetMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +57,34 @@ class ColorContrastTest {
             }
         }
         assertTrue("Too little contrast:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /** [fg] at [alpha] over [bg]: the settings sheet's glass over whatever is behind it. */
+    private fun over(fg: Color, alpha: Float, bg: Color): Color = Color(
+        red = fg.red * alpha + bg.red * (1 - alpha),
+        green = fg.green * alpha + bg.green * (1 - alpha),
+        blue = fg.blue * alpha + bg.blue * (1 - alpha),
+    )
+
+    @Test fun settingsSheetTextReachesFourPointFiveToOneOverAnyPhoto() {
+        // The blurred screen behind can be anything from white to black; check both extremes.
+        val alpha = SettingsSheetMotion.SheetGlassAlpha
+        val failures = FixedColorSets.flatMap { (color, set) ->
+            listOf("light" to set.light, "dark" to set.dark).flatMap { (mode, scheme) ->
+                listOf("white" to Color.White, "black" to Color.Black).flatMap { (behind, photo) ->
+                    val glass = over(scheme.surface, alpha, photo)
+                    listOf(
+                        "onSurface" to scheme.onSurface,
+                        "onSurfaceVariant" to scheme.onSurfaceVariant,
+                        "primary" to scheme.primary,
+                    ).mapNotNull { (name, fg) ->
+                        val ratio = contrast(fg, glass)
+                        if (ratio < 4.5) "${color.id} $mode: $name on the glass over $behind is ${"%.2f".format(ratio)}:1" else null
+                    }
+                }
+            }
+        }
+        assertTrue("Too little contrast in the settings sheet:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 
     @Test fun cookinStashKeepsItsColors() {

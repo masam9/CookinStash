@@ -24,7 +24,7 @@ class SettingsSheetMotionTest {
         val b = behind(0.5f)
         assertEquals(0.96f, b.scale, eps)
         assertEquals(14f, b.cornerDp, eps)
-        assertEquals(3f, b.blurDp, eps)
+        assertEquals(8f, b.blurDp, eps)
         assertEquals(0.08f, b.scrim, eps)
     }
 
@@ -32,7 +32,7 @@ class SettingsSheetMotionTest {
         val b = behind(1f)
         assertEquals(0.92f, b.scale, eps)
         assertEquals(28f, b.cornerDp, eps)
-        assertEquals(6f, b.blurDp, eps)
+        assertEquals(16f, b.blurDp, eps)
         assertEquals(0.16f, b.scrim, eps)
     }
 
