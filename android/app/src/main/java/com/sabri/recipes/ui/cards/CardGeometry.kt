@@ -127,24 +127,24 @@ internal object CardMotion {
         }
     }
 
+    /** Behind either card, the whole screen blurs this much… */
+    const val BehindBlurDp = 6f
+
+    /** …under a black scrim this strong. */
+    const val BehindScrim = 0.22f
+
     /** How the screen behind looks: its blur and the scrim over it. */
     data class Behind(val blurDp: Float, val scrim: Float)
 
-    /** [open]: 0 = normal, 1 = fully behind [card]. */
-    fun behind(card: HomeCard, open: Float): Behind {
+    /** [open]: 0 = normal, 1 = fully behind the card. The same for both cards. */
+    fun behind(open: Float): Behind {
         val p = open.coerceIn(0f, 1f)
-        return Behind(blurDp = card.blurDp * p, scrim = card.scrim * p)
+        return Behind(blurDp = BehindBlurDp * p, scrim = BehindScrim * p)
     }
 
     /** The button's size while the Add card opens: [turn] 0 = the +, 1 = the × (the spring may pass 1 a little). */
     fun buttonScale(turn: Float): Float = 1f - (1f - ButtonScale) * turn
 }
 
-/**
- * The two glass cards over Home. [blurDp] and [scrim]: how much the screen behind blurs and dims —
- * all of it for Add, only the part below the chip row for Categories.
- */
-enum class HomeCard(val blurDp: Float, val scrim: Float) {
-    ADD(blurDp = 6f, scrim = 0.22f),
-    CATEGORIES(blurDp = 8f, scrim = 0.18f),
-}
+/** The two glass cards over Home. */
+enum class HomeCard { ADD, CATEGORIES }

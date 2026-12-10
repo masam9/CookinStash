@@ -36,16 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -210,11 +205,12 @@ private val CardShadow = 12.dp
  * docs/design/MOTION.md, "Add card" and "Categories card".
  *
  * Opening: the card grows from 12 % out of its button with the sheet's spring ([Motion.sheet]) and
- * fades in ([Motion.CardFadeIn]); its blocks rise in one after another ([arrive]). The screen behind
- * blurs and dims ([Motion.CardBehindIn]): all of it for Add, only below the chip row for Categories.
- * The button stays sharp on top of everything and changes (the + turns into an ×, the tag button
- * gets the honey highlight). Closing (the button again, a tap outside the card, back): the card
- * shrinks back into its button ([Motion.CardClose]) while it fades out, and the screen comes back.
+ * fades in ([Motion.CardFadeIn]); its blocks rise in one after another ([arrive]). The whole screen
+ * behind blurs and dims evenly ([Motion.CardBehindIn]), the same for both cards. Only the button
+ * stays sharp, on top of everything, where it was when the card opened, and changes (the + turns
+ * into an ×, the tag button gets the honey highlight). Closing (the button again, a tap anywhere
+ * outside the card, back): the card shrinks back into its button ([Motion.CardClose]) while it
+ * fades out, and the screen comes back.
  * With "Remove animations" the card only fades, and nothing scales, bounces or arrives one by one.
  *
  * [topRoute] is the screen on top: only Home has the cards' buttons. [card] draws a card's content
@@ -297,31 +293,23 @@ fun HomeCardsHost(
         if (!onHome) state.close()
     }
 
-    val blurLayer = rememberGraphicsLayer()
     val scrim = colors.scrim
     Box(Modifier.fillMaxSize().onGloballyPositioned { host[0] = it }) {
-        // ── The screen behind: blurred and dimmed under the card ────────────────
+        // ── The screen behind: all of it blurred and dimmed evenly, for both cards ──
+        // The blur covers the whole screen and repeats its edge pixels outward (Clamp), so there's
+        // no line, band or smear anywhere; the scrim goes over it, unblurred.
         Box(
             Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    val shown = state.shown
-                    val open = behind.value
-                    if (shown == null || !onHome || open <= 0f) {
-                        drawContent()
-                        return@drawWithContent
-                    }
-                    val look = CardMotion.behind(shown, open)
-                    // Categories: the chip row (and everything above it) stays sharp.
-                    val top = if (shown == HomeCard.CATEGORIES) {
-                        (state.rectOf(HomeCardsState.Part.CHIP_ROW, host[0])?.bottom ?: 0f).coerceIn(0f, size.height)
-                    } else 0f
-                    if (top > 0f) clipRect(bottom = top) { this@drawWithContent.drawContent() }
-                    val blur = look.blurDp.dp.toPx()
-                    blurLayer.renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Clamp) else null
-                    blurLayer.record { this@drawWithContent.drawContent() }
-                    clipRect(top = top) { drawLayer(blurLayer) }
-                    drawRect(scrim, topLeft = Offset(0f, top), size = Size(size.width, size.height - top), alpha = look.scrim)
+                    drawContent()
+                    val open = if (state.shown != null && onHome) behind.value else 0f
+                    if (open > 0f) drawRect(scrim, alpha = CardMotion.behind(open).scrim)
+                }
+                .graphicsLayer {
+                    val open = if (state.shown != null && onHome) behind.value else 0f
+                    val blur = CardMotion.behind(open).blurDp.dp.toPx()
+                    renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Clamp) else null
                 }
                 // While a card is open, TalkBack only sees the card, its button and the dimmed area.
                 .then(if (state.open != null && onHome) Modifier.clearAndSetSemantics {} else Modifier),
@@ -330,10 +318,31 @@ fun HomeCardsHost(
         val shown = state.shown
         if (shown != null) key(shown) {
             val open = state.open == shown
+            // Where Home's parts were when the card opened: the card and its button stay there, even
+            // if Home moves underneath (the chip row pinning, for example).
+            val frozen = remember { HashMap<HomeCardsState.Part, Rect>() }
+            val rectOf: (HomeCardsState.Part) -> Rect? = { part ->
+                frozen[part] ?: state.rectOf(part, host[0])?.also { frozen[part] = it }
+            }
             if (open) {
                 // The newest back handler, so back closes the card before anything on Home.
                 BackHandler { state.close() }
-                if (onHome) Outside(state, shown, host, onClose = { state.close() })
+                // The whole screen around the card: a tap anywhere there closes it, chips included.
+                // Only once the card has its place, so it never blocks Home without a card to see.
+                if (onHome) {
+                    val anchor = if (shown == HomeCard.ADD) HomeCardsState.Part.ADD_BUTTON else HomeCardsState.Part.CHIP_ROW
+                    Box(
+                        Modifier
+                            .layout { measurable, constraints ->
+                                if (rectOf(anchor) == null) return@layout layout(0, 0) {}
+                                val placeable = measurable.measure(constraints)
+                                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                            }
+                            .fillMaxSize()
+                            .clickable(interactionSource = null, indication = null, onClickLabel = "Close") { state.close() }
+                            .semantics { contentDescription = "Close" },
+                    )
+                }
             }
 
             val title = remember { FocusRequester() }
@@ -353,7 +362,7 @@ fun HomeCardsHost(
                         scale = { scale.value },
                         alpha = { alpha.value },
                         origin = {
-                            val from = buttonRect(state, shown, host[0])
+                            val from = buttonRect(state, shown, rectOf)
                             val at = bounds[0]
                             if (from == null || at == null) TransformOrigin.Center
                             else CardGeometry.origin(at, from).let { TransformOrigin(it.x, it.y) }
@@ -368,11 +377,11 @@ fun HomeCardsHost(
                 val width = constraints.maxWidth.toFloat()
                 val height = constraints.maxHeight.toFloat()
                 val slot = when (shown) {
-                    HomeCard.ADD -> state.rectOf(HomeCardsState.Part.ADD_BUTTON, host[0])?.let {
+                    HomeCard.ADD -> rectOf(HomeCardsState.Part.ADD_BUTTON)?.let {
                         CardGeometry.addSlot(it, width, height, statusBars.getTop(this).toFloat(), ime.getBottom(this).toFloat(), density)
                     }
-                    HomeCard.CATEGORIES -> state.rectOf(HomeCardsState.Part.CHIP_ROW, host[0])?.let { row ->
-                        val barTop = state.rectOf(HomeCardsState.Part.BAR, host[0])?.top ?: height
+                    HomeCard.CATEGORIES -> rectOf(HomeCardsState.Part.CHIP_ROW)?.let { row ->
+                        val barTop = rectOf(HomeCardsState.Part.BAR)?.top ?: height
                         CardGeometry.categoriesSlot(row.bottom, barTop, width, density)
                     }
                 }
@@ -400,7 +409,7 @@ fun HomeCardsHost(
                         corner = BottomBarLayout.ButtonCorner.dp,
                         turn = { CardMotion.ButtonTurn * button.value },
                         modifier = Modifier
-                            .at { state.rectOf(HomeCardsState.Part.ADD_BUTTON, host[0]) }
+                            .at { rectOf(HomeCardsState.Part.ADD_BUTTON) }
                             .graphicsLayer {
                                 val s = CardMotion.buttonScale(button.value)
                                 scaleX = s
@@ -418,7 +427,7 @@ fun HomeCardsHost(
                     onClick = { if (state.open == HomeCard.CATEGORIES) state.close() else state.open(HomeCard.CATEGORIES) },
                     contentDescription = if (open) "Close categories" else "Categories",
                     highlight = { button.value },
-                    modifier = Modifier.at { state.rectOf(HomeCardsState.Part.TAG_BUTTON, host[0]) },
+                    modifier = Modifier.at { rectOf(HomeCardsState.Part.TAG_BUTTON) },
                 )
                 null -> Unit
             }
@@ -432,49 +441,12 @@ private fun buttonSpec(card: HomeCard): AnimationSpec<Float> = when (card) {
     HomeCard.CATEGORIES -> Motion.tween(Motion.BarSettingsSlide, Motion.Standard)
 }
 
-/** The button [card] grows out of, in [host]'s coordinates. */
-private fun buttonRect(state: HomeCardsState, card: HomeCard, host: LayoutCoordinates?): Rect? = when (card) {
+/** The button [card] grows out of, from [rectOf] (the parts in the host's coordinates). */
+private fun buttonRect(state: HomeCardsState, card: HomeCard, rectOf: (HomeCardsState.Part) -> Rect?): Rect? = when (card) {
     HomeCard.ADD ->
-        if (state.addButtonShown) state.rectOf(HomeCardsState.Part.ADD_BUTTON, host)
-        else state.rectOf(HomeCardsState.Part.ADD_FROM, host) ?: state.rectOf(HomeCardsState.Part.ADD_BUTTON, host)
-    HomeCard.CATEGORIES -> state.rectOf(HomeCardsState.Part.TAG_BUTTON, host)
-}
-
-/**
- * Everything around the card, while it's open: a tap there closes it. The dimmed part (all of the
- * screen for Add, below the chip row for Categories) is "Close" for TalkBack; the sharp part above
- * the chip row only takes taps, so nothing on Home behind it reacts.
- */
-@Composable
-private fun Outside(state: HomeCardsState, card: HomeCard, host: Array<LayoutCoordinates?>, onClose: () -> Unit) {
-    fun Modifier.closes(): Modifier = clickable(
-        interactionSource = null,
-        indication = null,
-        onClickLabel = "Close",
-        onClick = onClose,
-    )
-
-    val dimmedTop: () -> Float? = {
-        if (card == HomeCard.CATEGORIES) state.rectOf(HomeCardsState.Part.CHIP_ROW, host[0])?.bottom else 0f
-    }
-    Box(
-        Modifier
-            .band(top = dimmedTop, bottom = { Float.MAX_VALUE })
-            .closes()
-            .semantics { contentDescription = "Close" },
-    )
-    if (card == HomeCard.CATEGORIES) {
-        Box(Modifier.band(top = { 0f }, bottom = dimmedTop).closes().clearAndSetSemantics {})
-    }
-}
-
-/** Takes the full width, from [top] to [bottom] (px, clamped to the screen); nothing while [top] is unknown. */
-private fun Modifier.band(top: () -> Float?, bottom: () -> Float?): Modifier = layout { measurable, constraints ->
-    val from = top()?.coerceIn(0f, constraints.maxHeight.toFloat())
-    val to = bottom()?.coerceIn(0f, constraints.maxHeight.toFloat())
-    if (from == null || to == null || to <= from) return@layout layout(0, 0) {}
-    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, (to - from).roundToInt()))
-    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, from.roundToInt()) }
+        if (state.addButtonShown) rectOf(HomeCardsState.Part.ADD_BUTTON)
+        else rectOf(HomeCardsState.Part.ADD_FROM) ?: rectOf(HomeCardsState.Part.ADD_BUTTON)
+    HomeCard.CATEGORIES -> rectOf(HomeCardsState.Part.TAG_BUTTON)
 }
 
 /** Sits exactly on [rect] (px in the host); nothing while it's unknown. */

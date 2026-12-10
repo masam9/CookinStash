@@ -162,17 +162,18 @@ class CardGeometryTest {
         assertNull(CardMotion.riseWait(index = 2, elapsed = 1000L))
     }
 
-    @Test fun behindBlursAndDimsWithTheCard() {
-        val add = CardMotion.behind(HomeCard.ADD, 1f)
-        assertEquals(6f, add.blurDp, eps)
-        assertEquals(0.22f, add.scrim, eps)
-        val categories = CardMotion.behind(HomeCard.CATEGORIES, 0.5f)
-        assertEquals(4f, categories.blurDp, eps)
-        assertEquals(0.09f, categories.scrim, eps)
-        assertEquals(0f, CardMotion.behind(HomeCard.ADD, 0f).blurDp, eps)
+    @Test fun behindBlursAndDimsTheSameForBothCards() {
+        // Both cards: the whole screen, 6 dp and a 22 % scrim. Categories has no values of its own.
+        val full = CardMotion.behind(1f)
+        assertEquals(6f, full.blurDp, eps)
+        assertEquals(0.22f, full.scrim, eps)
+        val half = CardMotion.behind(0.5f)
+        assertEquals(3f, half.blurDp, eps)
+        assertEquals(0.11f, half.scrim, eps)
+        assertEquals(0f, CardMotion.behind(0f).blurDp, eps)
         // Never past its ends.
-        assertEquals(8f, CardMotion.behind(HomeCard.CATEGORIES, 1.2f).blurDp, eps)
-        assertEquals(0f, CardMotion.behind(HomeCard.ADD, -0.1f).scrim, eps)
+        assertEquals(6f, CardMotion.behind(1.2f).blurDp, eps)
+        assertEquals(0f, CardMotion.behind(-0.1f).scrim, eps)
     }
 
     @Test fun thePlusShrinksTo86PercentAsItTurnsIntoAnX() {
