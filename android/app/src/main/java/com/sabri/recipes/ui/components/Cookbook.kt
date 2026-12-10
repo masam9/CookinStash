@@ -38,7 +38,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,7 +72,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -314,66 +312,6 @@ fun CookIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: 
     IconButton(onClick = onClick, modifier = modifier.squish(press), enabled = enabled, interactionSource = press, content = content)
 }
 
-/**
- * The round "Add recipe" / "New category" button. While [expanded] is false (scrolling down) it
- * shrinks to its icon: first the label fades out, then the button narrows toward its right edge,
- * which stays where it is. Growing back: it widens first (with [Motion.pop]), then the label fades
- * in. So the text is never cut or outside the button. TalkBack reads [text] either way.
- */
-@Composable
-fun CookFab(text: String, @DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = true) {
-    val press = rememberPress()
-    val reduce = LocalReduceMotion.current
-    val width = remember { Animatable(if (expanded) 1f else 0f) }
-    val label = remember { Animatable(if (expanded) 1f else 0f) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            width.animateTo(1f, Motion.popOrTween(reduce))
-            label.animateTo(1f, Motion.tween(Motion.Fade))
-        } else {
-            label.animateTo(0f, Motion.tween(Motion.Fade))
-            width.animateTo(0f, Motion.tween(Motion.Dialog, Motion.Standard))
-        }
-    }
-    FloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.squish(press).semantics { contentDescription = text },
-        shape = CircleShape,
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        interactionSource = press,
-    ) {
-        Layout(
-            content = {
-                CookIcon(icon, null)
-                Text(
-                    text,
-                    Modifier.graphicsLayer { alpha = label.value }.clearAndSetSemantics {},
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            },
-        ) { measurables, _ ->
-            val iconPlaceable = measurables[0].measure(Constraints())
-            val labelPlaceable = measurables[1].measure(Constraints())
-            val side = 16.dp.roundToPx()
-            val gap = 12.dp.roundToPx()
-            val end = 20.dp.roundToPx()
-            val collapsed = side + iconPlaceable.width + side
-            val full = side + iconPlaceable.width + gap + labelPlaceable.width + end
-            val w = (collapsed + (full - collapsed) * width.value).roundToInt().coerceAtLeast(collapsed)
-            val h = maxOf(iconPlaceable.height, labelPlaceable.height)
-            layout(w, h) {
-                // While narrowing, the icon slides to the middle of the round button.
-                val iconX = side
-                iconPlaceable.place(iconX, (h - iconPlaceable.height) / 2)
-                labelPlaceable.place(iconX + iconPlaceable.width + gap, (h - labelPlaceable.height) / 2)
-            }
-        }
-    }
-}
-
 /** Light-green card with a short message: the model notice and the "you can leave the app" hint. */
 @Composable
 fun NoticeCard(
@@ -407,8 +345,8 @@ fun NoticeCard(
 
 /** One of the "Other ways to add" rows on the Add recipe screen. */
 @Composable
-fun ActionRow(@DrawableRes icon: Int, text: String, onClick: () -> Unit) {
-    Column {
+fun ActionRow(@DrawableRes icon: Int, text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier) {
         Row(
             Modifier.fillMaxWidth()
                 .clickable(role = Role.Button, onClick = onClick)

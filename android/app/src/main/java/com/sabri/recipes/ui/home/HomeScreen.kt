@@ -66,6 +66,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -104,6 +105,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,8 +125,13 @@ import com.sabri.recipes.data.db.RecipeWithDetails
 import com.sabri.recipes.domain.RecipeSummary
 import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.LocalScreenScope
+import com.sabri.recipes.ui.LocalTopRoute
 import com.sabri.recipes.ui.PictureOrigin
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.cards.HomeCard
+import com.sabri.recipes.ui.cards.HomeCardsState
+import com.sabri.recipes.ui.cards.LocalHomeCards
+import com.sabri.recipes.ui.cards.reportTo
 import com.sabri.recipes.ui.components.CategorySwitch
 import com.sabri.recipes.ui.components.ContentSwitch
 import com.sabri.recipes.ui.components.CookIcon
@@ -259,6 +266,10 @@ fun HomeScreen(
     LaunchedEffect(settingsOpen) {
         if (!settingsOpen && barMode == BottomBarLayout.Mode.SETTINGS) barMode = BottomBarLayout.Mode.REST
     }
+    // The Add and Categories cards open over Home (HomeCardsHost). While one is on screen, its button
+    // is drawn on top of the card, so Home hides its own.
+    val cards = LocalHomeCards.current
+    val standIn = cards?.standIn(LocalTopRoute.current)
 
     fun openSearch() {
         barMode = BottomBarLayout.Mode.SEARCH
@@ -461,7 +472,11 @@ fun HomeScreen(
                                     onSelect = ::filter,
                                     onCategories = onCategories,
                                     chips = listChips,
-                                    modifier = Modifier.onSizeChanged { categoryRowHeight = it.height },
+                                    cards = cards,
+                                    tagHidden = standIn == HomeCard.CATEGORIES,
+                                    modifier = Modifier
+                                        .onSizeChanged { categoryRowHeight = it.height }
+                                        .reportTo(cards, HomeCardsState.Part.CHIP_ROW),
                                 )
                             }
                         }
@@ -469,7 +484,7 @@ fun HomeScreen(
                 }
                 when {
                     list == null -> Unit
-                    libraryEmpty -> fullWidth("empty") { EmptyLibrary(onAdd) }
+                    libraryEmpty -> fullWidth("empty") { EmptyLibrary(onAdd, cards) }
                     list.isEmpty() -> fullWidth("no-match") {
                         Text(
                             "No recipes match.",
@@ -527,7 +542,7 @@ fun HomeScreen(
                     .background(MaterialTheme.colorScheme.background),
             )
             if (canPin) {
-                PinnedCategoryRow(pinned = pinned, rowHeight = rowHeight, hazeState = hazeState) {
+                PinnedCategoryRow(pinned = pinned, rowHeight = rowHeight, hazeState = hazeState, cards = cards) {
                     // Starts where the list's row is, before its first frame; hands its place back when it goes.
                     val stripChips = remember { LazyListState(listChips.firstVisibleItemIndex, listChips.firstVisibleItemScrollOffset) }
                     DisposableEffect(stripChips) {
@@ -539,11 +554,17 @@ fun HomeScreen(
                         onSelect = ::filter,
                         onCategories = onCategories,
                         chips = stripChips,
+                        cards = cards,
+                        tagHidden = standIn == HomeCard.CATEGORIES,
                         modifier = Modifier.onSizeChanged { categoryRowHeight = it.height },
                     )
                 }
             }
             if (list != null) {
+                // The + is there unless the library is empty or search is open. Without it, the Add
+                // card grows out of "Add your first recipe".
+                val addButtonShown = !libraryEmpty && barMode != BottomBarLayout.Mode.SEARCH
+                SideEffect { cards?.addButtonShown = addButtonShown }
                 BottomBar(
                     mode = barMode,
                     // An empty library: only the round settings button. Not while searching.
@@ -557,11 +578,18 @@ fun HomeScreen(
                     onToggleView = ::toggleView,
                     onSettings = ::openSettings,
                     onAdd = onAdd,
-                    // 28 dp above the navigation bar, or above the keyboard while it's open.
+                    // 28 dp above the navigation bar, or above the keyboard while it's open. Not while
+                    // a card is open: then the card goes above the keyboard, and the bar stays put.
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
-                        .padding(bottom = BarBottom),
+                        .windowInsetsPadding(
+                            (if (cards?.shown != null) WindowInsets.navigationBars else WindowInsets.navigationBars.union(WindowInsets.ime))
+                                .only(WindowInsetsSides.Bottom),
+                        )
+                        .padding(bottom = BarBottom)
+                        .reportTo(cards, HomeCardsState.Part.BAR),
+                    addHidden = standIn == HomeCard.ADD,
+                    addModifier = Modifier.reportTo(cards, HomeCardsState.Part.ADD_BUTTON),
                 )
             }
         }
@@ -602,6 +630,8 @@ private fun CategoryRow(
     onSelect: (Long?) -> Unit,
     onCategories: () -> Unit,
     chips: LazyListState,
+    cards: HomeCardsState?,
+    tagHidden: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // Reaches past the side padding: the chips to the left edge, the button 8 dp from the right one.
@@ -610,8 +640,37 @@ private fun CategoryRow(
         Spacer(Modifier.width(4.dp))
         Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
         Spacer(Modifier.width(4.dp))
-        CookIconButton(onClick = onCategories) { CookIcon(R.drawable.ic_tag, "Categories") }
+        // While the Categories card is open, its host draws this button over everything (with the
+        // honey highlight), so this one hides.
+        CategoryButton(
+            onClick = onCategories,
+            contentDescription = "Categories",
+            modifier = Modifier
+                .reportTo(cards, HomeCardsState.Part.TAG_BUTTON)
+                .then(if (tagHidden) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {} else Modifier),
+        )
         Spacer(Modifier.width(8.dp))
+    }
+}
+
+/**
+ * The category (tag) button. [highlight] 0 to 1 brings in the honey highlight behind it, as on
+ * settings in the bottom bar: the Categories card's host draws it so while the card is open.
+ */
+@Composable
+internal fun CategoryButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    highlight: () -> Float = { 0f },
+) {
+    val colors = MaterialTheme.colorScheme
+    val on = highlight().coerceIn(0f, 1f)
+    CookIconButton(
+        onClick = onClick,
+        modifier = modifier.drawBehind { if (on > 0f) drawCircle(colors.tertiaryContainer, alpha = on) },
+    ) {
+        CookIcon(R.drawable.ic_tag, contentDescription, tint = lerp(colors.onBackground, colors.onTertiaryContainer, on))
     }
 }
 
@@ -625,7 +684,13 @@ private fun CategoryRow(
  * by TalkBack.
  */
 @Composable
-private fun PinnedCategoryRow(pinned: Boolean, rowHeight: Int, hazeState: HazeState, row: @Composable () -> Unit) {
+private fun PinnedCategoryRow(
+    pinned: Boolean,
+    rowHeight: Int,
+    hazeState: HazeState,
+    cards: HomeCardsState?,
+    row: @Composable () -> Unit,
+) {
     val reduce = LocalReduceMotion.current
     // How far the glass has come down, 0 to 1. Turning around mid-way goes on from where it is.
     val curtain = remember { Animatable(if (pinned) 1f else 0f) }
@@ -645,7 +710,8 @@ private fun PinnedCategoryRow(pinned: Boolean, rowHeight: Int, hazeState: HazeSt
     val glass = homeGlass()
     val statusBar = WindowInsets.statusBars
     val edge = homeGlassEdge()
-    Box(Modifier.fillMaxWidth()) {
+    // Pinned, the Categories card drops from below the glass.
+    Box(Modifier.fillMaxWidth().then(if (pinned) Modifier.reportTo(cards, HomeCardsState.Part.CHIP_ROW) else Modifier)) {
         if (pinned || glassShown) {
             Box(
                 Modifier
@@ -1022,7 +1088,7 @@ private fun lerpInt(from: Int, to: Int, t: Float): Int = (from + (to - from) * t
 
 /** Empty library: the icon circle pops in, the text and the button rise in after it. */
 @Composable
-private fun EmptyLibrary(onAdd: () -> Unit) {
+private fun EmptyLibrary(onAdd: () -> Unit, cards: HomeCardsState?) {
     Column(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 72.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1050,7 +1116,11 @@ private fun EmptyLibrary(onAdd: () -> Unit) {
         MainButton(
             "Add your first recipe",
             onClick = onAdd,
-            modifier = Modifier.padding(top = 10.dp).riseIn(Motion.Short + 2 * Motion.StaggerMillis),
+            modifier = Modifier
+                .padding(top = 10.dp)
+                .riseIn(Motion.Short + 2 * Motion.StaggerMillis)
+                // With no + yet, the Add card grows out of this button.
+                .reportTo(cards, HomeCardsState.Part.ADD_FROM),
         )
     }
 }

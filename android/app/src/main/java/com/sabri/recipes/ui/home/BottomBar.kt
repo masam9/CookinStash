@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.sabri.recipes.R
@@ -89,6 +90,8 @@ internal fun BottomBar(
     onSettings: () -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
+    addHidden: Boolean = false,
+    addModifier: Modifier = Modifier,
 ) {
     val reduce = LocalReduceMotion.current
     val colors = MaterialTheme.colorScheme
@@ -221,22 +224,24 @@ internal fun BottomBar(
         }
 
         // ── The green add button ──────────────────────────────────────────────
+        // While the Add card is open ([addHidden]), the card's host draws this button over the card
+        // (turned into an ×), so this one hides.
         val buttonShown = !searching && !empty
         val press = rememberPress()
-        Box(
-            Modifier
+        AddButtonFace(
+            corner = buttonCorner.dp,
+            modifier = Modifier
                 .offset { IntOffset(buttonX.dp.roundToPx(), ((BottomBarLayout.Height - buttonSize) / 2).dp.roundToPx()) }
                 .size(buttonSize.dp)
+                .then(addModifier)
                 .graphicsLayer {
-                    alpha = buttonAlpha
+                    alpha = if (addHidden) 0f else buttonAlpha
                     scaleX = buttonScale
                     scaleY = buttonScale
                 }
                 .then(if (buttonShown) Modifier.squish(press) else Modifier)
-                .shadow(6.dp, RoundedCornerShape(buttonCorner.dp))
-                .background(colors.primary, RoundedCornerShape(buttonCorner.dp))
                 .then(
-                    if (buttonShown) {
+                    if (buttonShown && !addHidden) {
                         Modifier
                             .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onAdd)
                             .semantics { contentDescription = "Add recipe" }
@@ -244,10 +249,27 @@ internal fun BottomBar(
                         Modifier.clearAndSetSemantics {}
                     },
                 ),
-            contentAlignment = Alignment.Center,
-        ) {
-            CookIcon(R.drawable.ic_add, null, tint = colors.onPrimary, size = 28.dp)
-        }
+        )
+    }
+}
+
+/**
+ * The green add button's look: its color, rounded [corner]s, shadow and the + ([turn] degrees, while
+ * it turns into an ×). Shared with the button drawn over the Add card (HomeCardsHost), so the two
+ * look exactly the same.
+ */
+@Composable
+internal fun AddButtonFace(corner: Dp, modifier: Modifier = Modifier, turn: (() -> Float)? = null) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(corner)
+    Box(modifier.shadow(6.dp, shape).background(colors.primary, shape), contentAlignment = Alignment.Center) {
+        CookIcon(
+            R.drawable.ic_add,
+            null,
+            if (turn != null) Modifier.graphicsLayer { rotationZ = turn() } else Modifier,
+            tint = colors.onPrimary,
+            size = 28.dp,
+        )
     }
 }
 
