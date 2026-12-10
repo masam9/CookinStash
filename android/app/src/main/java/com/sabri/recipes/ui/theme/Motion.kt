@@ -131,6 +131,30 @@ object Motion {
     /** …this much apart. */
     const val SheetPopStep = 28
 
+    // Home's glass cards (HomeCardsHost in ui/cards): Add recipe out of the +, Categories out of the
+    // tag button. A card grows from its button with the [sheet] spring.
+
+    /** A card fades in over this long (linear) while it grows… */
+    const val CardFadeIn = 120
+
+    /** …and its blocks rise in like the sheet's sections ([SheetRise], [SheetRiseDp]), the first this long after the tap… */
+    const val CardRiseStart = 120
+
+    /** …and each next one this much later. */
+    const val CardRiseStep = 35
+
+    /** Closing: the card shrinks back into its button with the [Exit] easing… */
+    const val CardClose = 240
+
+    /** …and fades out over this long (linear)… */
+    const val CardFadeOut = 160
+
+    /** …starting this long into the closing. */
+    const val CardFadeOutDelay = 80
+
+    /** The screen behind a card blurring and dimming, with the [Enter] easing. It comes back in [CardClose]. */
+    const val CardBehindIn = 400
+
     // Home's category row pinned under the status bar (HomeScreen): only the glass behind it moves.
 
     /** The glass pouring down from the status bar behind the pinned row, with the [Enter] easing. */
@@ -168,9 +192,6 @@ object Motion {
 
     /** How far a screen slides in the shared axis transition, in dp. */
     const val ScreenSlideDp = 30
-
-    /** How far the list must scroll one way before the "Add recipe" button shrinks or grows, in dp. */
-    const val FabScrollDp = 48
 
     /** Pressed buttons shrink to this size, then spring back. */
     const val PressScale = 0.96f
@@ -258,42 +279,6 @@ class SingleRun {
     fun start(): Int = ++current
 
     fun isCurrent(run: Int): Boolean = run == current
-}
-
-/**
- * Decides when the "Add recipe" button shrinks or grows while scrolling: only after the list has
- * moved [thresholdPx] one way. A small move back and forth changes nothing. [onScroll] gets the
- * scroll delta (negative = the content moves up, i.e. scrolling down the list) and returns the new
- * state, or null when it stays the same.
- */
-class ScrollLatch(private val thresholdPx: Float, expanded: Boolean = true) {
-    var expanded = expanded
-        private set
-    private var travelled = 0f
-
-    fun onScroll(delta: Float): Boolean? {
-        if (delta == 0f) return null
-        // A change of direction starts counting again.
-        if (travelled != 0f && (delta > 0f) != (travelled > 0f)) travelled = 0f
-        travelled += delta
-        val next = when {
-            travelled <= -thresholdPx -> false
-            travelled >= thresholdPx -> true
-            else -> return null
-        }
-        travelled = 0f
-        if (next == expanded) return null
-        expanded = next
-        return next
-    }
-
-    /** Back at the top of the list: always expanded. */
-    fun atTop(): Boolean? {
-        travelled = 0f
-        if (expanded) return null
-        expanded = true
-        return true
-    }
 }
 
 /**

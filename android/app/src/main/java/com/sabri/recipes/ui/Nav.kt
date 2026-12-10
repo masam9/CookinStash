@@ -29,8 +29,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.sabri.recipes.RecipeApp
+import com.sabri.recipes.ui.add.AddRecipeCard
 import com.sabri.recipes.ui.add.AddRecipeScreen
-import com.sabri.recipes.ui.categories.CategoriesScreen
+import com.sabri.recipes.ui.cards.HomeCard
+import com.sabri.recipes.ui.cards.HomeCardsHost
+import com.sabri.recipes.ui.cards.LocalHomeCards
+import com.sabri.recipes.ui.cards.rememberHomeCardsState
+import com.sabri.recipes.ui.categories.CategoriesCard
 import com.sabri.recipes.ui.edit.EditRecipeScreen
 import com.sabri.recipes.ui.home.HomeScreen
 import com.sabri.recipes.ui.recipe.RecipeDetailScreen
@@ -44,7 +49,6 @@ object Routes {
     const val ADD = "add?text={text}&auto={auto}"
     const val RECIPE = "recipe/{id}"
     const val EDIT = "edit/{id}"
-    const val CATEGORIES = "categories"
 
     /** [auto] = start importing [text] right away (a share); false = only fill in the link. */
     fun add(text: String? = null, auto: Boolean = true) =
@@ -67,7 +71,9 @@ sealed interface LaunchRequest {
  * All screens. Moving between them is the shared axis: the new screen slides in from 30 dp to the
  * right while fading in, the old one slides 30 dp to the left while fading out; back is the reverse.
  * The one exception is opening a recipe from its picture on Home (see RecipeDetailScreen).
- * Settings isn't a screen: it's a sheet over the current screen (SettingsSheetHost).
+ * Settings isn't a screen: it's a sheet over the current screen (SettingsSheetHost). Add recipe and
+ * Categories on Home aren't screens either: they're glass cards over Home (HomeCardsHost). A shared
+ * link and the "Couldn't get the recipe" notification still open the Add screen.
  * See docs/design/MOTION.md.
  */
 @Composable
@@ -76,6 +82,7 @@ fun AppNavHost(launch: LaunchRequest?, onLaunchHandled: () -> Unit) {
     // Recipes opened from a card picture (by back stack entry id). Lost on rotation; back then slides.
     val origins = remember { mutableStateMapOf<String, ScreenOrigin>() }
     val settingsSheet = rememberSettingsSheetState()
+    val cards = rememberHomeCardsState()
 
     fun openRecipe(id: Long, picture: PictureOrigin?) {
         val from = nav.currentBackStackEntry?.destination?.route
@@ -85,8 +92,11 @@ fun AppNavHost(launch: LaunchRequest?, onLaunchHandled: () -> Unit) {
     }
 
     LaunchedEffect(launch) {
-        // A share or a notification tap shows its screen, not settings.
-        if (launch != null) settingsSheet.close()
+        // A share or a notification tap shows its screen, not settings or a card.
+        if (launch != null) {
+            settingsSheet.close()
+            cards.close()
+        }
         when (launch) {
             is LaunchRequest.Share -> nav.navigate(Routes.add(launch.text)) { launchSingleTop = true }
             is LaunchRequest.OpenRecipe -> nav.navigate(Routes.recipe(launch.id)) { popUpTo(Routes.HOME) }
@@ -108,88 +118,115 @@ fun AppNavHost(launch: LaunchRequest?, onLaunchHandled: () -> Unit) {
     val fadeOutOld = fadeOut(Motion.tween(Motion.Fade, Motion.Exit))
     val fadeInNew = fadeIn(Motion.tween(Motion.Screen - Motion.Fade, Motion.Enter, delayMillis = Motion.Fade))
 
-    CompositionLocalProvider(LocalTopRoute provides topRoute, LocalSettingsSheet provides settingsSheet) {
+    CompositionLocalProvider(LocalTopRoute provides topRoute, LocalSettingsSheet provides settingsSheet, LocalHomeCards provides cards) {
         SettingsSheetHost(settingsSheet) {
-            NavHost(
-                navController = nav,
-                startDestination = Routes.HOME,
-                // Between the fades the background shows, not the window behind the app.
-                modifier = Modifier.background(MaterialTheme.colorScheme.background),
-                enterTransition = {
-                    if (fromPicture(targetState, initialState)) EnterTransition.None
-                    else slideInHorizontally(move) { slide } + fadeInNew
-                },
-                exitTransition = {
-                    // Opening a recipe from its picture: Home stays fully visible behind it until the opening
-                    // is done, the mirror of going back (popExitTransition below).
-                    if (fromPicture(targetState, initialState)) ExitTransition.KeepUntilTransitionsFinished
-                    else slideOutHorizontally(move) { -slide } + fadeOutOld
-                },
-                popEnterTransition = {
-                    if (fromPicture(initialState, targetState)) EnterTransition.None
-                    else slideInHorizontally(move) { -slide } + fadeInNew
-                },
-                popExitTransition = {
-                    if (fromPicture(initialState, targetState)) ExitTransition.KeepUntilTransitionsFinished
-                    else slideOutHorizontally(move) { slide } + fadeOutOld
+            HomeCardsHost(
+                state = cards,
+                topRoute = topRoute,
+                card = { card, arrival, title ->
+                    when (card) {
+                        HomeCard.ADD -> AddRecipeCard(
+                            title = title,
+                            arrival = arrival,
+                            // Saved: the card closes into the + and the recipe opens, as after an import
+                            // on the Add screen. Not when the card was closed meanwhile.
+                            onImported = { id ->
+                                if (cards.open == HomeCard.ADD) {
+                                    cards.close()
+                                    nav.navigate(Routes.recipe(id)) { popUpTo(Routes.HOME) }
+                                }
+                            },
+                            onManual = {
+                                cards.close()
+                                nav.navigate(Routes.edit(0)) { popUpTo(Routes.HOME) }
+                            },
+                            onSettings = {
+                                cards.close()
+                                settingsSheet.open()
+                            },
+                        )
+                        HomeCard.CATEGORIES -> CategoriesCard(title = title, arrival = arrival)
+                    }
                 },
             ) {
-                composable(Routes.HOME) {
-                    Screen(null) {
-                        HomeScreen(
-                            onAdd = { nav.navigate(Routes.add()) },
-                            onOpen = { id, picture -> openRecipe(id, picture) },
-                            onCategories = { nav.navigate(Routes.CATEGORIES) },
-                            onSettings = settingsSheet::open,
-                        )
+                NavHost(
+                    navController = nav,
+                    startDestination = Routes.HOME,
+                    // Between the fades the background shows, not the window behind the app.
+                    modifier = Modifier.background(MaterialTheme.colorScheme.background),
+                    enterTransition = {
+                        if (fromPicture(targetState, initialState)) EnterTransition.None
+                        else slideInHorizontally(move) { slide } + fadeInNew
+                    },
+                    exitTransition = {
+                        // Opening a recipe from its picture: Home stays fully visible behind it until the opening
+                        // is done, the mirror of going back (popExitTransition below).
+                        if (fromPicture(targetState, initialState)) ExitTransition.KeepUntilTransitionsFinished
+                        else slideOutHorizontally(move) { -slide } + fadeOutOld
+                    },
+                    popEnterTransition = {
+                        if (fromPicture(initialState, targetState)) EnterTransition.None
+                        else slideInHorizontally(move) { -slide } + fadeInNew
+                    },
+                    popExitTransition = {
+                        if (fromPicture(initialState, targetState)) ExitTransition.KeepUntilTransitionsFinished
+                        else slideOutHorizontally(move) { slide } + fadeOutOld
+                    },
+                ) {
+                    composable(Routes.HOME) {
+                        Screen(null) {
+                            HomeScreen(
+                                onAdd = { cards.open(HomeCard.ADD) },
+                                onOpen = { id, picture -> openRecipe(id, picture) },
+                                onCategories = { cards.open(HomeCard.CATEGORIES) },
+                                onSettings = settingsSheet::open,
+                            )
+                        }
                     }
-                }
-                composable(
-                    Routes.ADD,
-                    arguments = listOf(
-                        navArgument("text") { type = NavType.StringType; nullable = true; defaultValue = null },
-                        navArgument("auto") { type = NavType.BoolType; defaultValue = true },
-                    ),
-                ) { entry ->
-                    Screen(null) {
-                        AddRecipeScreen(
-                            initialText = entry.arguments?.getString("text"),
-                            autoStart = entry.arguments?.getBoolean("auto") ?: true,
-                            onBack = { nav.popBackStack() },
-                            onImported = { id ->
-                                nav.navigate(Routes.recipe(id)) { popUpTo(Routes.HOME) }
-                            },
-                            onManual = { nav.navigate(Routes.edit(0)) { popUpTo(Routes.HOME) } },
-                            onSettings = settingsSheet::open,
-                        )
+                    composable(
+                        Routes.ADD,
+                        arguments = listOf(
+                            navArgument("text") { type = NavType.StringType; nullable = true; defaultValue = null },
+                            navArgument("auto") { type = NavType.BoolType; defaultValue = true },
+                        ),
+                    ) { entry ->
+                        Screen(null) {
+                            AddRecipeScreen(
+                                initialText = entry.arguments?.getString("text"),
+                                autoStart = entry.arguments?.getBoolean("auto") ?: true,
+                                onBack = { nav.popBackStack() },
+                                onImported = { id ->
+                                    nav.navigate(Routes.recipe(id)) { popUpTo(Routes.HOME) }
+                                },
+                                onManual = { nav.navigate(Routes.edit(0)) { popUpTo(Routes.HOME) } },
+                                onSettings = settingsSheet::open,
+                            )
+                        }
                     }
-                }
-                composable(Routes.RECIPE, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                    val id = entry.arguments!!.getLong("id")
-                    Screen(origins[entry.id]) {
-                        RecipeDetailScreen(
-                            recipeId = id,
-                            onBack = { nav.popBackStack() },
-                            onEdit = { nav.navigate(Routes.edit(id)) },
-                            onDeleted = { nav.popBackStack(Routes.HOME, inclusive = false) },
-                        )
+                    composable(Routes.RECIPE, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                        val id = entry.arguments!!.getLong("id")
+                        Screen(origins[entry.id]) {
+                            RecipeDetailScreen(
+                                recipeId = id,
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(Routes.edit(id)) },
+                                onDeleted = { nav.popBackStack(Routes.HOME, inclusive = false) },
+                            )
+                        }
                     }
-                }
-                composable(Routes.EDIT, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                    val id = entry.arguments!!.getLong("id")
-                    Screen(null) {
-                        EditRecipeScreen(
-                            recipeId = id,
-                            onBack = { nav.popBackStack() },
-                            onSaved = { savedId ->
-                                if (id == 0L) nav.navigate(Routes.recipe(savedId)) { popUpTo(Routes.HOME) }
-                                else nav.popBackStack()
-                            },
-                        )
+                    composable(Routes.EDIT, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                        val id = entry.arguments!!.getLong("id")
+                        Screen(null) {
+                            EditRecipeScreen(
+                                recipeId = id,
+                                onBack = { nav.popBackStack() },
+                                onSaved = { savedId ->
+                                    if (id == 0L) nav.navigate(Routes.recipe(savedId)) { popUpTo(Routes.HOME) }
+                                    else nav.popBackStack()
+                                },
+                            )
+                        }
                     }
-                }
-                composable(Routes.CATEGORIES) {
-                    Screen(null) { CategoriesScreen(onBack = { nav.popBackStack() }) }
                 }
             }
         }

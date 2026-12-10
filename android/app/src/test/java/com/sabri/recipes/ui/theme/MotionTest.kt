@@ -130,40 +130,6 @@ class MotionTest {
         assertEquals(1f, Motion.thumbStretch(-3f, reduce = false), 0.0001f)
     }
 
-    // ── The "Add recipe" button only reacts to real scrolling ────────────────
-
-    @Test
-    fun buttonShrinksOnlyAfterScrollingDown48dp() {
-        val latch = ScrollLatch(thresholdPx = 48f)
-        assertEquals(null, latch.onScroll(-20f))
-        assertEquals(null, latch.onScroll(-20f))
-        assertEquals(false, latch.onScroll(-10f))
-        assertFalse(latch.expanded)
-        // Further scrolling down changes nothing.
-        assertEquals(null, latch.onScroll(-200f))
-    }
-
-    @Test
-    fun smallMovesBackAndForthChangeNothing() {
-        val latch = ScrollLatch(thresholdPx = 48f)
-        repeat(20) {
-            assertEquals(null, latch.onScroll(-30f))
-            assertEquals(null, latch.onScroll(30f))
-        }
-        assertTrue(latch.expanded)
-    }
-
-    @Test
-    fun buttonGrowsAfterScrollingUp48dpOrAtTheTop() {
-        val latch = ScrollLatch(thresholdPx = 48f, expanded = false)
-        assertEquals(null, latch.onScroll(40f))
-        assertEquals(true, latch.onScroll(10f))
-        latch.onScroll(-100f)
-        assertFalse(latch.expanded)
-        assertEquals(true, latch.atTop())
-        assertEquals(null, latch.atTop())
-    }
-
     // ── Opening a recipe from its picture ────────────────────────────────────
 
     private val card = Rect(40f, 600f, 1040f, 1100f)
