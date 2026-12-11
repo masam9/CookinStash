@@ -5,6 +5,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
 ### Added
 - Search, the view switch and settings now live in a floating glass bar at the bottom, in easy reach of your thumb
 
@@ -18,6 +20,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 ### Fixed
 - On a recipe, a long author name no longer leaves a stray dot at the end of the line
 - Ticked ingredients now stay ticked when you leave a recipe and come back
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.7.2...v0.8.0
 
 ## [0.7.2] - 2026-12-03
 
