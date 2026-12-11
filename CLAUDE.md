@@ -37,6 +37,7 @@ From `android/`, run `./gradlew testDebugUnitTest assembleRelease`. It must pass
 - **I merge PRs myself.** Get the PR ready (CI green, no conflicts, not a draft), then stop and tell me.
 - **Release only when I say so.** See "Versions and releases".
 - If the code doesn't match what a task describes, stop and tell me instead of guessing.
+- If a skill or a note disagrees with this file or with the code, this file and the code win.
 
 ## Writing
 

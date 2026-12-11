@@ -5,6 +5,7 @@
 [![Latest release](https://img.shields.io/github/v/release/masam9/CookinStash?label=release)](https://github.com/masam9/CookinStash/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84)](https://github.com/masam9/CookinStash/releases/latest)
+[![Obtainium](https://img.shields.io/badge/Obtainium-get%20it-6750A4)](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/masam9/CookinStash)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/masam9)
 
 [Download](https://github.com/masam9/CookinStash/releases/latest) · [Report a bug](https://github.com/masam9/CookinStash/issues) · [Support on Ko-fi](https://ko-fi.com/masam9)
@@ -46,6 +47,8 @@ CookinStash isn't on Google Play. You install it from this page:
 3. Open the file. If Android asks, allow your browser to install apps. You only need to do this once.
 
 **Updating:** download the newest file and install it the same way. Your recipes stay.
+
+**Want updates by themselves?** Add CookinStash to [Obtainium](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/masam9/CookinStash). It installs the newest release from this page and tells you when there's a new one.
 
 ## Setup (once, about 2 minutes)
 
