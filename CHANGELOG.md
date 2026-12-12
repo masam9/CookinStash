@@ -5,6 +5,9 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Fixed
+- The settings sheet no longer gets stuck on screen if you touch it while it's closing
+
 ## [0.8.0] - 2026-12-11
 
 ### Added
