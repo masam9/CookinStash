@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -190,18 +191,24 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
             }
         }
 
-        /** The finger moved the sheet by [delta]: it follows 1:1, and the screen behind with it. */
+        /**
+         * The finger moved the sheet by [delta]: it follows 1:1, and the screen behind with it. Not
+         * while it's closing: the close always finishes (issue #76).
+         */
         fun dragBy(delta: Float) {
+            if (!state.isOpen) return
             running[0]?.cancel()
             offset = SettingsSheetMotion.dragTo(offset, delta, maxOver)
             behind = SettingsSheetMotion.openFraction(offset, closed)
         }
 
-        /** Let go at [velocity] (px/s, down is positive): close, or spring back up. */
+        /** Let go at [velocity] (px/s, down is positive): close, spring back up, or finish a close that's running. */
         fun release(velocity: Float) {
-            val draggedDp = offset / density.density
-            if (offset > 0f && SettingsSheetMotion.shouldClose(draggedDp, velocity / density.density)) state.close()
-            else settleOpen(velocity)
+            when (SettingsSheetMotion.releaseAction(state.isOpen, offset / density.density, velocity / density.density)) {
+                SettingsSheetMotion.Release.CLOSE -> state.close()
+                SettingsSheetMotion.Release.SPRING_BACK -> settleOpen(velocity)
+                SettingsSheetMotion.Release.FINISH_CLOSING -> settleClosed()
+            }
         }
 
         LaunchedEffect(state.isOpen) {
@@ -259,6 +266,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
             )
 
             Sheet(
+                isOpen = state.isOpen,
                 offset = { offset },
                 onClose = { state.close() },
                 onDrag = ::dragBy,
@@ -268,9 +276,12 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
     }
 }
 
-/** The glass sheet: a drag handle, the header, and the settings, which scroll. */
+/**
+ * The glass sheet: a drag handle, the header, and the settings, which scroll. While it's closing
+ * ([isOpen] false), the finger doesn't move it: the header doesn't drag, and the settings just scroll.
+ */
 @Composable
-private fun Sheet(offset: () -> Float, onClose: () -> Unit, onDrag: (Float) -> Unit, onRelease: (Float) -> Unit) {
+private fun Sheet(isOpen: Boolean, offset: () -> Float, onClose: () -> Unit, onDrag: (Float) -> Unit, onRelease: (Float) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val reduce = LocalReduceMotion.current
     val snackbar = remember { SnackbarHostState() }
@@ -278,13 +289,15 @@ private fun Sheet(offset: () -> Float, onClose: () -> Unit, onDrag: (Float) -> U
     val shape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)
     val title = remember { FocusRequester() }
     val dragState = rememberDraggableState(onDrag)
+    // Read by the scroll connection below, which is kept across recompositions.
+    val open by rememberUpdatedState(isOpen)
     // The content scrolls first. Only at its top does pulling further down move the sheet, and pushing
     // up while the sheet is pulled down moves the sheet back first. Only real finger scrolling counts:
     // a fling or the field scrolling into view above the keyboard never moves the sheet.
     val scrolling = remember(onDrag, onRelease) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
+                if (!open || source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
                 val pulled = offset()
                 if (pulled <= 0f) return Offset.Zero
                 val used = maxOf(available.y, -pulled)
@@ -293,13 +306,13 @@ private fun Sheet(offset: () -> Float, onClose: () -> Unit, onDrag: (Float) -> U
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                if (!open || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
                 onDrag(available.y)
                 return Offset(0f, available.y)
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (offset() <= 0f) return Velocity.Zero
+                if (!open || offset() <= 0f) return Velocity.Zero
                 onRelease(available.y)
                 return available
             }
@@ -332,8 +345,15 @@ private fun Sheet(offset: () -> Float, onClose: () -> Unit, onDrag: (Float) -> U
                     clipRect(bottom = SheetCorner.toPx()) { drawOutline(outline, edge, style = Stroke(1.dp.toPx())) }
                 },
         ) {
-            // The handle and the header always move the sheet.
-            Column(Modifier.fillMaxWidth().draggable(dragState, Orientation.Vertical, onDragStopped = { velocity -> onRelease(velocity) })) {
+            // The handle and the header always move the sheet, except while it's closing.
+            Column(
+                Modifier.fillMaxWidth().draggable(
+                    dragState,
+                    Orientation.Vertical,
+                    enabled = isOpen,
+                    onDragStopped = { velocity -> onRelease(velocity) },
+                ),
+            ) {
                 Box(Modifier.fillMaxWidth().height(24.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(width = 36.dp, height = 4.dp)

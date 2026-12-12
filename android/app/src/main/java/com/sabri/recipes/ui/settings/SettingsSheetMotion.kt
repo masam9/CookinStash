@@ -64,4 +64,19 @@ internal object SettingsSheetMotion {
             else -> (offset + delta * OverDragResistance).coerceAtLeast(-maxOverPx)
         }
     }
+
+    /** What letting go of the sheet does. */
+    enum class Release { CLOSE, SPRING_BACK, FINISH_CLOSING }
+
+    /**
+     * Letting go [draggedDp] below the open place at [velocityDpPerSec] (down is positive). Once the
+     * sheet is closing ([isOpen] false), it finishes closing whatever the finger did (issue #76).
+     * Open, it closes by [shouldClose], but only when it was pulled down at all; otherwise it springs
+     * back up.
+     */
+    fun releaseAction(isOpen: Boolean, draggedDp: Float, velocityDpPerSec: Float): Release = when {
+        !isOpen -> Release.FINISH_CLOSING
+        draggedDp > 0f && shouldClose(draggedDp, velocityDpPerSec) -> Release.CLOSE
+        else -> Release.SPRING_BACK
+    }
 }

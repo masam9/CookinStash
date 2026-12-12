@@ -2,7 +2,9 @@ package com.sabri.recipes.ui.settings
 
 import com.sabri.recipes.ui.settings.SettingsSheetMotion.behind
 import com.sabri.recipes.ui.settings.SettingsSheetMotion.dragTo
+import com.sabri.recipes.ui.settings.SettingsSheetMotion.Release
 import com.sabri.recipes.ui.settings.SettingsSheetMotion.openFraction
+import com.sabri.recipes.ui.settings.SettingsSheetMotion.releaseAction
 import com.sabri.recipes.ui.settings.SettingsSheetMotion.shouldClose
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,5 +76,33 @@ class SettingsSheetMotionTest {
         assertEquals(-60f, dragTo(-50f, -100f, maxOverPx = 60f), eps) // never further than the limit
         assertEquals(-15f, dragTo(20f, -70f, maxOverPx = 60f), eps) // only the part above resists
         assertEquals(10f, dragTo(-20f, 30f, maxOverPx = 60f), eps) // back down: 1:1 again
+    }
+
+    // ── Letting go (issue #76) ───────────────────────────────────────────────
+
+    @Test fun lettingGoWhileClosingAlwaysFinishesTheClose() {
+        // Once the sheet is closing, the finger can't stop it: far, near, up, down, still.
+        assertEquals(Release.FINISH_CLOSING, releaseAction(isOpen = false, draggedDp = 300f, velocityDpPerSec = 2000f))
+        assertEquals(Release.FINISH_CLOSING, releaseAction(isOpen = false, draggedDp = 10f, velocityDpPerSec = 0f))
+        assertEquals(Release.FINISH_CLOSING, releaseAction(isOpen = false, draggedDp = 0f, velocityDpPerSec = -2000f))
+        assertEquals(Release.FINISH_CLOSING, releaseAction(isOpen = false, draggedDp = -10f, velocityDpPerSec = 0f))
+    }
+
+    @Test fun lettingGoPastTheCloseDistanceCloses() {
+        assertEquals(Release.CLOSE, releaseAction(isOpen = true, draggedDp = 121f, velocityDpPerSec = 0f))
+    }
+
+    @Test fun aFastFlickDownWhileOpenCloses() {
+        assertEquals(Release.CLOSE, releaseAction(isOpen = true, draggedDp = 20f, velocityDpPerSec = 1000f))
+    }
+
+    @Test fun aShortSlowDragWhileOpenSpringsBack() {
+        assertEquals(Release.SPRING_BACK, releaseAction(isOpen = true, draggedDp = 60f, velocityDpPerSec = 200f))
+    }
+
+    @Test fun notDraggedDownAtAllSpringsBackEvenWithAFastFlick() {
+        // At its place (or pushed up past it), letting go never closes the sheet.
+        assertEquals(Release.SPRING_BACK, releaseAction(isOpen = true, draggedDp = 0f, velocityDpPerSec = 2000f))
+        assertEquals(Release.SPRING_BACK, releaseAction(isOpen = true, draggedDp = -8f, velocityDpPerSec = 2000f))
     }
 }
