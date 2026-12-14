@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class CategoryNamesTest {
     private val lunch = CategoryName(1, "Lunch")
@@ -64,6 +65,23 @@ class CategoryNamesTest {
         // "dinner" → "Dinner" while another category is literally "Dinner" (it would hit the unique index).
         val old = CategoryName(3, "dinner")
         assertTrue(CategoryNames.isTaken("Dinner", all + old, editing = old))
+    }
+
+    @Test fun keepingItsOwnNameWithSpacesAroundItIsAllowed() {
+        // " Lunch " is saved as "Lunch", its own unchanged name.
+        assertFalse(CategoryNames.isTaken(" Lunch ", all, editing = lunch))
+    }
+
+    @Test fun caseIsComparedTheSameWhateverThePhoneLanguage() {
+        // In Turkish, "I".lowercase(locale) is a dotless ı; the check must not depend on that.
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertTrue(CategoryNames.isTaken("DINNER", all))
+            assertEquals(dinner.id, CategoryNames.existingId("DINNER", all))
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test fun renamingToAFreeNameIsAllowed() {

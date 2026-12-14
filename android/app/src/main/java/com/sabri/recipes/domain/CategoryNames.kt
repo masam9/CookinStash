@@ -17,8 +17,8 @@ object CategoryNames {
         if (name.isBlank()) return false
         val trimmed = name.trim()
         if (editing != null && trimmed == editing.name) return false
-        val key = key(trimmed)
-        return all.any { it.id != editing?.id && key(it.name) == key }
+        val wanted = key(trimmed)
+        return all.any { it.id != editing?.id && key(it.name) == wanted }
     }
 
     /**
@@ -28,8 +28,8 @@ object CategoryNames {
     fun existingId(name: String, all: List<CategoryName>): Long? {
         if (name.isBlank()) return null
         val trimmed = name.trim()
-        val key = key(trimmed)
-        val same = all.filter { key(it.name) == key }
+        val wanted = key(trimmed)
+        val same = all.filter { key(it.name) == wanted }
         return (same.firstOrNull { it.name.trim() == trimmed } ?: same.firstOrNull())?.id
     }
 
