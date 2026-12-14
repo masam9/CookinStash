@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -124,6 +125,7 @@ import com.sabri.recipes.ui.theme.Motion
 import com.sabri.recipes.ui.theme.RecipeOpening
 import com.sabri.recipes.ui.theme.stepText
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -614,7 +616,15 @@ private fun MetaLine(item: RecipeWithDetails, onPickCategories: () -> Unit) {
                 categories.ifEmpty { "Add to category" },
                 Modifier.clip(MaterialTheme.shapes.extraSmall)
                     .clickable(onClickLabel = "Change categories", role = Role.Button, onClick = onPickCategories)
-                    .minimumInteractiveComponentSize(),
+                    .minimumInteractiveComponentSize()
+                    // Marks the top of the text, so the layout below can see how far down the
+                    // 48 dp touch target puts it.
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height, mapOf(CategoriesTextTop to 0)) {
+                            placeable.place(0, 0)
+                        }
+                    },
                 style = style,
                 fontWeight = if (categories.isEmpty()) FontWeight.Bold else null,
                 color = if (categories.isEmpty()) MaterialTheme.colorScheme.primary else infoColor,
@@ -653,19 +663,26 @@ private fun MetaLine(item: RecipeWithDetails, onPickCategories: () -> Unit) {
             }
         } else {
             // Two lines: info on top (wrapping inside itself if it's very long), categories below,
-            // and no separator at all.
+            // and no separator at all. The categories move up by the empty space above their text,
+            // so the gap looks like a normal line gap. Their touch target then overlaps the bottom
+            // of the info, and they're placed last so it stays on top.
             val infoPlaceable = infoMeasurable.measure(loose)
             val categoriesPlaceable = categoriesMeasurable.measure(loose)
-            layout(
-                constraints.constrainWidth(maxWidth),
-                constraints.constrainHeight(infoPlaceable.height + categoriesPlaceable.height),
-            ) {
+            val lines = MetaLineLayout.twoLines(
+                infoHeight = infoPlaceable.height,
+                categoriesHeight = categoriesPlaceable.height,
+                slackAbove = categoriesPlaceable[CategoriesTextTop],
+            )
+            layout(constraints.constrainWidth(maxWidth), constraints.constrainHeight(lines.height)) {
                 infoPlaceable.placeRelative(0, 0)
-                categoriesPlaceable.placeRelative(0, infoPlaceable.height)
+                categoriesPlaceable.placeRelative(0, lines.categoriesY)
             }
         }
     }
 }
+
+/** The top of the categories text inside its 48 dp touch target (see [MetaLine]). */
+private val CategoriesTextTop = HorizontalAlignmentLine(::min)
 
 @Composable
 private fun IngredientToolbar(

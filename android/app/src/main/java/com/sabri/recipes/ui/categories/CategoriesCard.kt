@@ -40,13 +40,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.sabri.recipes.R
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.CategoryEntity
+import com.sabri.recipes.domain.CategoryName
+import com.sabri.recipes.domain.CategoryNames
 import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.cards.CardArrival
@@ -63,6 +67,7 @@ import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.squish
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
+import kotlin.math.max
 import kotlinx.coroutines.launch
 
 /**
@@ -124,20 +129,24 @@ fun CategoriesCard(title: FocusRequester, arrival: CardArrival?) {
         }
     }
 
+    // The dialogs don't let a taken name through. Should the database still refuse one, the dialog
+    // stays open with what was typed instead of closing as if it had worked.
     AnimatedDialog(value = if (creating) Unit else null, onDismissRequest = { creating = false }) {
         CategoryEditDialog(
             title = "New category",
             initial = null,
+            all = list.orEmpty(),
             onDismiss = { creating = false },
-            onSave = { name, emoji -> creating = false; scope.launch { repo.addCategory(name, emoji) } },
+            onSave = { name, emoji -> scope.launch { if (repo.addCategory(name, emoji) != -1L) creating = false } },
         )
     }
     AnimatedDialog(value = editing, onDismissRequest = { editing = null }) { c ->
         CategoryEditDialog(
             title = "Rename category",
             initial = c,
+            all = list.orEmpty(),
             onDismiss = { editing = null },
-            onSave = { name, emoji -> editing = null; scope.launch { repo.updateCategory(c.copy(name = name.trim(), emoji = emoji.trim())) } },
+            onSave = { name, emoji -> scope.launch { if (repo.renameCategory(c, name, emoji)) editing = null } },
         )
     }
     AnimatedDialog(value = deleting, onDismissRequest = { deleting = null }) { c ->
@@ -314,11 +323,25 @@ private suspend fun swap(repo: RecipeRepository, list: List<CategoryEntity>, a: 
     reordered.forEachIndexed { i, c -> if (c.sortOrder != i) repo.updateCategory(c.copy(sortOrder = i)) }
 }
 
-/** The new / rename dialog's card; shown inside an [AnimatedDialog]. */
+/**
+ * The new / rename dialog's card; shown inside an [AnimatedDialog]. While another category in [all]
+ * already has the name (see [CategoryNames.isTaken]), a line under the field says so and Save is off.
+ * It updates as you type. The line's space is always kept, so the dialog never moves.
+ */
 @Composable
-private fun CategoryEditDialog(title: String, initial: CategoryEntity?, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+private fun CategoryEditDialog(
+    title: String,
+    initial: CategoryEntity?,
+    all: List<CategoryEntity>,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var emoji by remember { mutableStateOf(initial?.emoji.orEmpty()) }
+    // The names as they were when the dialog opened. Right after Save the new name is in the list,
+    // and the dialog shouldn't call it taken while it fades out.
+    val others = remember { all.map { it.toName() } }
+    val taken = CategoryNames.isTaken(name, others, initial?.toName())
     DialogCard(
         title = title,
         text = {
@@ -329,16 +352,22 @@ private fun CategoryEditDialog(title: String, initial: CategoryEntity?, onDismis
                 )
                 LabeledField(
                     "Name", name, { name = it }, Modifier.weight(1f),
+                    isError = taken,
                     container = MaterialTheme.colorScheme.background,
+                    steadyHelper = "Name already taken",
+                    steadyHelperShown = taken,
                 )
             }
         },
-        confirmButton = { DialogButton("Save", onClick = { onSave(name, emoji) }, enabled = name.isNotBlank()) },
+        confirmButton = { DialogButton("Save", onClick = { onSave(name, emoji) }, enabled = name.isNotBlank() && !taken) },
         dismissButton = { DialogButton("Cancel", onClick = onDismiss) },
     )
 }
 
-/** Multi-select dialog used on the recipe screen, shown while [open]; can also create a category inline. */
+/**
+ * Multi-select dialog used on the recipe screen, shown while [open]; can also create a category inline.
+ * "Add" with a name that's already in the list ticks that category instead of making a second one.
+ */
 @Composable
 fun CategoryPickerDialog(
     open: Boolean,
@@ -351,6 +380,7 @@ fun CategoryPickerDialog(
     AnimatedDialog(value = if (open) selected else null, onDismissRequest = onDismiss) { start ->
         var picked by remember { mutableStateOf(start) }
         var newName by remember { mutableStateOf("") }
+        val existing = CategoryNames.existingId(newName, all.map { it.toName() })
         DialogCard(
             title = "Categories",
             text = {
@@ -369,17 +399,33 @@ fun CategoryPickerDialog(
                             Text("${c.emoji} ${c.name}".trim(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
+                    // "Add" sits next to the field, not next to the line that's always kept under it.
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                         LabeledField(
                             label = "New category",
                             value = newName,
                             onValueChange = { newName = it },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).alignBy(FieldBottom),
+                            fieldModifier = Modifier.layout { measurable, constraints ->
+                                val field = measurable.measure(constraints)
+                                layout(field.width, field.height, mapOf<AlignmentLine, Int>(FieldBottom to field.height)) {
+                                    field.placeRelative(0, 0)
+                                }
+                            },
                             placeholder = "For example: Soup",
                             container = MaterialTheme.colorScheme.background,
+                            steadyHelper = "Already in the list. Add ticks it.",
+                            steadyHelperShown = existing != null,
                         )
-                        Box(Modifier.padding(start = 4.dp, bottom = 4.dp)) {
-                            DialogButton("Add", onClick = { onCreate(newName, ""); newName = "" }, enabled = newName.isNotBlank())
+                        Box(Modifier.alignBy { it.measuredHeight }.padding(start = 4.dp, bottom = 4.dp)) {
+                            DialogButton(
+                                "Add",
+                                onClick = {
+                                    if (existing != null) picked = picked + existing else onCreate(newName, "")
+                                    newName = ""
+                                },
+                                enabled = newName.isNotBlank(),
+                            )
                         }
                     }
                 }
@@ -389,3 +435,8 @@ fun CategoryPickerDialog(
         )
     }
 }
+
+/** The bottom edge of the picker's "New category" field, without the line under it. */
+private val FieldBottom = HorizontalAlignmentLine(::max)
+
+private fun CategoryEntity.toName() = CategoryName(id, name)

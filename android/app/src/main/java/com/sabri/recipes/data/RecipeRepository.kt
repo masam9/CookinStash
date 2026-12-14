@@ -1,5 +1,6 @@
 package com.sabri.recipes.data
 
+import android.database.sqlite.SQLiteConstraintException
 import android.util.Log
 import com.sabri.recipes.data.db.AppDatabase
 import com.sabri.recipes.data.db.CategoryEntity
@@ -117,8 +118,23 @@ class RecipeRepository(
     fun pruneChecked(recipeId: Long, ingredientIds: Collection<Long>): Set<Long> = checked.prune(recipeId, ingredientIds)
     suspend fun setCategories(recipeId: Long, ids: Collection<Long>) = recipes.setCategories(recipeId, ids)
 
+    /** Returns the new category's id, or -1 when the name is already taken (nothing is added). */
     suspend fun addCategory(name: String, emoji: String): Long =
         categories.insert(CategoryEntity(name = name.trim(), emoji = emoji.trim(), sortOrder = categories.nextSortOrder()))
+
+    /**
+     * Gives [c] a new name and emoji. Returns false, and changes nothing, when another category already
+     * has exactly that name: the dialog checks names first, this only makes sure a missed case can't
+     * crash the app.
+     */
+    suspend fun renameCategory(c: CategoryEntity, name: String, emoji: String): Boolean =
+        try {
+            categories.update(c.copy(name = name.trim(), emoji = emoji.trim()))
+            true
+        } catch (e: SQLiteConstraintException) {
+            Log.w("Categories", "category ${c.id}: name already taken (${e.javaClass.simpleName})")
+            false
+        }
 
     suspend fun updateCategory(c: CategoryEntity) = categories.update(c)
     suspend fun deleteCategory(c: CategoryEntity) = categories.delete(c)

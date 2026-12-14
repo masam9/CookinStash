@@ -8,6 +8,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -75,9 +76,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
@@ -160,6 +164,12 @@ fun fieldColors(container: Color = MaterialTheme.colorScheme.surface): TextField
 /**
  * A text field with its label above it (not floating inside) and an optional helper line below,
  * as in the mockups. TalkBack reads the label as the field's name.
+ *
+ * In dialogs, use [steadyHelper] instead of [helper]: a message that comes and goes while typing.
+ * Its line is always laid out, so its space is reserved at every font size and the dialog never
+ * changes height or moves. It fades in while [steadyHelperShown] and is invisible otherwise; TalkBack
+ * only sees it while it's shown, and reads it out when it appears. With [isError] it is also the
+ * field's error, which TalkBack reads with the field.
  */
 @Composable
 fun LabeledField(
@@ -177,7 +187,10 @@ fun LabeledField(
     container: Color = MaterialTheme.colorScheme.surface,
     fieldModifier: Modifier = Modifier,
     trailingIcon: (@Composable () -> Unit)? = null,
+    steadyHelper: String? = null,
+    steadyHelperShown: Boolean = false,
 ) {
+    val fieldError = steadyHelper?.takeIf { isError && steadyHelperShown }
     Column(modifier) {
         Text(
             label,
@@ -189,7 +202,10 @@ fun LabeledField(
         key(LocalThemeKey.current) { OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = fieldModifier.padding(top = 6.dp).fillMaxWidth().semantics { contentDescription = label },
+            modifier = fieldModifier.padding(top = 6.dp).fillMaxWidth().semantics {
+                contentDescription = label
+                if (fieldError != null) error(fieldError)
+            },
             placeholder = placeholder?.let { { Text(it) } },
             singleLine = singleLine,
             minLines = minLines,
@@ -200,9 +216,10 @@ fun LabeledField(
             shape = MaterialTheme.shapes.small,
             colors = fieldColors(container),
         ) }
-        // The helper line can be an error message, so it comes and goes the smooth way: a fade while
-        // the space opens or closes. A changed text in the same line just replaces the old one.
-        AnimatedContent(
+        // A steady helper only fades (see SteadyHelper). Otherwise the helper line can be an error
+        // message, so it comes and goes the smooth way: a fade while the space opens or closes. A
+        // changed text in the same line just replaces the old one.
+        if (steadyHelper != null) SteadyHelper(steadyHelper, steadyHelperShown) else AnimatedContent(
             targetState = helper,
             contentKey = { it == null },
             transitionSpec = {
@@ -220,6 +237,36 @@ fun LabeledField(
                 )
             }
         }
+    }
+}
+
+/**
+ * [LabeledField]'s steady helper line. Only its opacity changes (the smooth way for errors: in with
+ * Medium, out with Short); the field's outline takes the error color with Material's own 150 ms fade.
+ * The live region is on the container, which is always there; the text inside only has semantics
+ * while it's shown, so TalkBack reads it when it appears and never finds the invisible one.
+ */
+@Composable
+private fun SteadyHelper(text: String, shown: Boolean) {
+    val reduce = LocalReduceMotion.current
+    val opacity by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = when {
+            reduce -> snap()
+            shown -> Motion.tween(Motion.Medium)
+            else -> Motion.tween(Motion.Short)
+        },
+        label = "steadyHelper",
+    )
+    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        Text(
+            text,
+            Modifier.padding(top = 6.dp)
+                .graphicsLayer { alpha = opacity }
+                .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
