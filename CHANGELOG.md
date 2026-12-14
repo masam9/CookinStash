@@ -5,8 +5,12 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Changed
+- On a recipe, the categories now sit closer to the author line when they move to their own line
+
 ### Fixed
 - The settings sheet no longer gets stuck on screen if you touch it while it's closing
+- Renaming a category to a name that's already taken no longer crashes the app, and the app now tells you when a name is taken
 
 ## [0.8.0] - 2026-12-11
 
