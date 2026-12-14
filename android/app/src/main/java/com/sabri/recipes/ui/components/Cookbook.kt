@@ -75,9 +75,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
@@ -159,7 +161,8 @@ fun fieldColors(container: Color = MaterialTheme.colorScheme.surface): TextField
 
 /**
  * A text field with its label above it (not floating inside) and an optional helper line below,
- * as in the mockups. TalkBack reads the label as the field's name.
+ * as in the mockups. TalkBack reads the label as the field's name. With [announceHelper], TalkBack
+ * also reads the helper line when it appears or changes (for messages that come while typing).
  */
 @Composable
 fun LabeledField(
@@ -177,6 +180,7 @@ fun LabeledField(
     container: Color = MaterialTheme.colorScheme.surface,
     fieldModifier: Modifier = Modifier,
     trailingIcon: (@Composable () -> Unit)? = null,
+    announceHelper: Boolean = false,
 ) {
     Column(modifier) {
         Text(
@@ -214,7 +218,8 @@ fun LabeledField(
             if (shown != null) {
                 Text(
                     shown,
-                    Modifier.padding(top = 6.dp),
+                    Modifier.padding(top = 6.dp)
+                        .then(if (announceHelper) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
