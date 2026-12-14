@@ -326,7 +326,7 @@ private suspend fun swap(repo: RecipeRepository, list: List<CategoryEntity>, a: 
 /**
  * The new / rename dialog's card; shown inside an [AnimatedDialog]. While another category in [all]
  * already has the name (see [CategoryNames.isTaken]), a line under the field says so and Save is off.
- * It updates as you type.
+ * It updates as you type. The line's space is always kept, so the dialog never moves.
  */
 @Composable
 private fun CategoryEditDialog(
@@ -352,10 +352,10 @@ private fun CategoryEditDialog(
                 )
                 LabeledField(
                     "Name", name, { name = it }, Modifier.weight(1f),
-                    helper = if (taken) "A category with this name already exists" else null,
                     isError = taken,
                     container = MaterialTheme.colorScheme.background,
-                    announceHelper = true,
+                    steadyHelper = "Name already taken",
+                    steadyHelperShown = taken,
                 )
             }
         },
@@ -399,7 +399,7 @@ fun CategoryPickerDialog(
                             Text("${c.emoji} ${c.name}".trim(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
-                    // "Add" sits next to the field, also while the line under the field is shown.
+                    // "Add" sits next to the field, not next to the line that's always kept under it.
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                         LabeledField(
                             label = "New category",
@@ -412,10 +412,10 @@ fun CategoryPickerDialog(
                                     field.placeRelative(0, 0)
                                 }
                             },
-                            helper = if (existing != null) "Already in the list. Add ticks it." else null,
                             placeholder = "For example: Soup",
                             container = MaterialTheme.colorScheme.background,
-                            announceHelper = true,
+                            steadyHelper = "Already in the list. Add ticks it.",
+                            steadyHelperShown = existing != null,
                         )
                         Box(Modifier.alignBy { it.measuredHeight }.padding(start = 4.dp, bottom = 4.dp)) {
                             DialogButton(

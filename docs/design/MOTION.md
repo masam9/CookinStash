@@ -92,7 +92,7 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Pictures loading | **Simple** | Fade in, 200 ms. No zoom. |
 | Waiting ↔ the form (Add recipe) | **Simple** | Fade-through. |
 | Checking an ingredient | **Smooth** | The box fills, the tick draws, a line runs through the text, the text turns grey. No bounce. |
-| Errors (cards, helper lines under fields) | **Smooth** | The card slides down calmly and pushes the content; it leaves by fading and closing the gap. |
+| Errors (cards, helper lines under fields) | **Smooth** | The card slides down calmly and pushes the content; it leaves by fading and closing the gap. Inside dialogs it's different: the helper line's space is always reserved (the text is always laid out, invisible when there's no error), and the error only fades in (250 ms) and out (150 ms) with the field's error color, so the dialog never changes height or moves. No height animation inside dialogs. |
 | Category chip | Creative | The honey color spreads from the middle, the check mark pops. |
 | Color circles in Settings | Creative | The ring and the check pop. |
 | Segmented controls (Ingredients/Steps, Mode) | Creative | The thumb stretches while it slides. Ingredients/Steps content switches with `ContentSwitch`, the steps arrive staggered. |
