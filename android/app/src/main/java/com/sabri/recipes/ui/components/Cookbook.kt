@@ -208,6 +208,9 @@ fun LabeledField(
         // the space opens or closes. A changed text in the same line just replaces the old one.
         AnimatedContent(
             targetState = helper,
+            // The live region sits on this container, which is always there, so TalkBack reads the
+            // line when it appears or changes, not only when an existing line changes.
+            modifier = if (announceHelper) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
             contentKey = { it == null },
             transitionSpec = {
                 fadeIn(Motion.tween(Motion.Medium)) togetherWith fadeOut(Motion.tween(Motion.Short)) using
@@ -218,8 +221,7 @@ fun LabeledField(
             if (shown != null) {
                 Text(
                     shown,
-                    Modifier.padding(top = 6.dp)
-                        .then(if (announceHelper) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
+                    Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
