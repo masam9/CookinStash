@@ -1,10 +1,15 @@
 package com.sabri.recipes.domain
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IngredientFormatterTest {
+    private fun f(q: Double?, unit: String? = null) = IngredientFormatter.formatQuantity(q, unit)
+
     @Test fun scalesWithServings() {
         assertEquals(400.0, IngredientFormatter.scale(200.0, 2, 4)!!, 1e-9)
         assertEquals(0.75, IngredientFormatter.scale(1.5, 4, 2)!!, 1e-9)
@@ -27,9 +32,161 @@ class IngredientFormatterTest {
         assertEquals("2.5", IngredientFormatter.formatQuantity(2.5, "kg"))
     }
 
+    // Table row: metric, up to 1 decimal, whole only within 1%.
+    @Test fun metricTableRow() {
+        assertEquals("12.5", f(12.5, "g"))
+        assertEquals("2.5", f(2.5, "kg"))
+        assertEquals("267", f(800.0 / 3, "g"))
+        assertEquals("1235", f(1234.6, "g"))
+    }
+
+    @Test fun metricWithinOnePercentIsWhole() {
+        assertEquals("10", f(9.95, "g"))
+        assertEquals("5", f(5.04, "ml"))
+        assertEquals("100", f(99.5, "g"))
+        assertEquals("200", f(200.0, "g"))
+    }
+
+    @Test fun metricOutsideOnePercentKeepsOneDecimal() {
+        assertEquals("10.5", f(10.5, "g"))
+        assertEquals("12.3", f(12.34, "g"))
+        assertEquals("1.2", f(1.2, "l"))
+        assertEquals("1.5", f(1.5, "kg"))
+    }
+
+    @Test fun metricHasNoTrailingPointZero() {
+        assertEquals("4", f(3.96, "g"))
+        assertEquals("1", f(1.04, "kg"))
+    }
+
+    @Test fun metricBelowOneShowsTwoSignificantDigits() {
+        assertEquals("0.5", f(0.5, "g"))
+        assertEquals("0.25", f(0.25, "g"))
+        assertEquals("0.004", f(0.004, "g"))
+        assertEquals("0.046", f(0.0456, "g"))
+        assertEquals("0.33", f(0.33, "l"))
+    }
+
+    // Table row: fractions at every size, only when close.
+    @Test fun fractionTableRow() {
+        assertEquals("½", f(0.5))
+        assertEquals("⅓", f(1.0 / 3))
+        assertEquals("⅓", f(0.33))
+        assertEquals("12½", f(12.5))
+        assertEquals("1¼", f(1.25))
+    }
+
+    @Test fun twelveAndAHalfCupsIsNotThirteen() = assertEquals("12½", f(12.5, "cups"))
+
+    @Test fun thirdOfACupFromFractionOrDecimal() {
+        assertEquals("⅓", f(1.0 / 3, "cup"))
+        assertEquals("⅓", f(0.33, "cup"))
+    }
+
+    @Test fun everyFractionAtEverySize() {
+        assertEquals("⅛", f(0.125, "tsp"))
+        assertEquals("¼", f(0.25, "tsp"))
+        assertEquals("¾", f(0.75, "cup"))
+        assertEquals("⅔", f(2.0 / 3, "cup"))
+        assertEquals("⅔", f(0.67, "cup"))
+        assertEquals("2¾", f(2.75, "cup"))
+        assertEquals("20⅓", f(20.0 + 1.0 / 3, "tbsp"))
+        assertEquals("1000½", f(1000.5, null))
+    }
+
+    // Closeness is measured against the fraction, within 1.5%.
+    @Test fun fractionOnlyWhenWithinTolerance() {
+        assertEquals("⅛", f(0.124, "tsp")) // 0.8% off
+        assertEquals("0.12", f(0.123, "tsp")) // 1.6% off
+        assertEquals("⅔", f(0.66, "cup")) // 1.0% off
+        assertEquals("0.65", f(0.65, "cup")) // 2.5% off
+    }
+
+    // Table row: not close to a fraction, up to 2 decimals.
+    @Test fun notCloseToAFractionTableRow() {
+        assertEquals("0.3", f(0.3))
+        assertEquals("12.3", f(12.3))
+        assertEquals("1.45", f(1.45))
+    }
+
+    @Test fun thirtyHundredthsOfACupIsNotAThird() = assertEquals("0.3", f(0.3, "cup"))
+
+    @Test fun nonMetricRoundsToTwoDecimals() {
+        assertEquals("1.46", f(1.456, "cup"))
+        assertEquals("2", f(2.004, "cup"))
+        assertEquals("3", f(2.996, "cup"))
+    }
+
+    // Table row: whole numbers as they are.
+    @Test fun wholeNumberTableRow() {
+        assertEquals("2", f(2.0))
+        assertEquals("13", f(13.0))
+        assertEquals("13", f(13.0, "cups"))
+        assertEquals("1", f(1.0, "tbsp"))
+    }
+
+    // Table row: more than 0 but tiny, never "0".
+    @Test fun tinyTableRow() {
+        assertEquals("0.03", f(0.03, "tsp"))
+        assertEquals("0.004", f(0.004, "g"))
+    }
+
+    @Test fun tinyIsNeverZero() {
+        for (q in listOf(0.03, 0.004, 0.0001, 1e-9)) {
+            for (unit in listOf("tsp", "g", null)) {
+                val text = f(q, unit)
+                assertNotEquals("$q $unit", "0", text)
+                assertTrue("$q $unit -> $text", QuantityParser.parse(text)!! > 0)
+            }
+        }
+        assertEquals("0.046", f(0.0456, "tsp"))
+        assertEquals("0.0001", f(0.0001, "tsp"))
+    }
+
+    @Test fun emptyZeroAndNegativeAsBefore() {
+        assertEquals("", f(null))
+        assertEquals("", f(null, "g"))
+        assertEquals("0", f(0.0))
+        assertEquals("0", f(0.0, "g"))
+        assertEquals("0", f(-1.5, "cup"))
+    }
+
+    @Test fun notANumberDoesNotCrash() {
+        assertEquals("", f(Double.NaN, "cup"))
+        assertEquals("", f(Double.POSITIVE_INFINITY, "g"))
+    }
+
+    @Test fun ignoresThePhoneLanguage() {
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals("12.5", f(12.5, "g"))
+            assertEquals("1.45", f(1.45, "cup"))
+            assertEquals("0.03", f(0.03, "tsp"))
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test fun exactValuesRoundTrip() {
+        for (q in listOf(12.5, 0.3, 12.3, 1.45, 0.03, 0.004)) {
+            assertEquals(q, QuantityParser.parse(f(q, "cup"))!!, 1e-9)
+        }
+        for (q in listOf(12.5, 2.5, 0.25, 0.004)) {
+            assertEquals(q, QuantityParser.parse(f(q, "g"))!!, 1e-9)
+        }
+    }
+
     @Test fun formatsLine() {
         assertEquals("3 clove garlic, minced", IngredientFormatter.line(3.0, "clove", "garlic", "minced"))
         assertEquals("salt, to taste", IngredientFormatter.line(null, null, "salt", "to taste"))
+    }
+
+    @Test fun lineUsesTheNewRule() {
+        assertEquals("12½ cups flour", IngredientFormatter.line(12.5, "cups", "flour", null))
+        assertEquals("12.5 g sugar", IngredientFormatter.line(12.5, "g", "sugar", null))
+        assertEquals("0.03 tsp salt, fine", IngredientFormatter.line(0.03, "tsp", "salt", "fine"))
+        assertEquals("2 eggs", IngredientFormatter.line(2.0, null, "eggs", null))
     }
 }
 

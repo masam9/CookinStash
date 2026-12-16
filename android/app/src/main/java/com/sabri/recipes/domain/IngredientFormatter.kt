@@ -1,8 +1,11 @@
 package com.sabri.recipes.domain
 
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** Scales and pretty-prints ingredient quantities. Pure Kotlin so it is unit-testable. */
 object IngredientFormatter {
@@ -17,29 +20,47 @@ object IngredientFormatter {
         0.125 to "⅛", 0.25 to "¼", 1.0 / 3 to "⅓", 0.5 to "½", 2.0 / 3 to "⅔", 0.75 to "¾",
     )
 
-    // Units where fractions read badly ("½ g"); round to whole numbers instead.
+    // A fraction is shown only when the part after the whole number is within 1.5% of it, measured
+    // against the fraction itself. So 0.33 shows "⅓" (1% off), but 0.3 stays "0.3" (10% off) and
+    // 12.3 stays "12.3". Gemini sends ⅓ as 0.33, so this has to forgive at least 1%.
+    private const val FRACTION_TOLERANCE = 0.015
+
+    // Metric amounts show a whole number only when that is within 1% of the real value
+    // (9.95 g -> "10", 10.5 g -> "10.5").
+    private const val METRIC_WHOLE_TOLERANCE = 0.01
+
+    // Below 1, I show 2 significant digits, so a small amount never turns into "0".
+    private const val TINY_DIGITS = 2
+
+    // Units where fractions read badly ("½ g"); they get decimals instead.
     private val METRIC = setOf("g", "gram", "grams", "kg", "ml", "l", "mg", "cl", "dl")
 
     fun formatQuantity(q: Double?, unit: String? = null): String {
         if (q == null) return ""
+        if (q.isNaN() || q.isInfinite()) return ""
         if (q <= 0) return "0"
         val metric = unit?.lowercase()?.trim() in METRIC
-        if (metric || q >= 10) {
-            val r = if (q >= 10) q.roundToInt().toDouble() else (q * 10).roundToInt() / 10.0
-            return if (r == floor(r)) r.toLong().toString() else r.toString()
+        if (!metric) {
+            val whole = floor(q).toLong()
+            val frac = q - whole
+            val (value, glyph) = FRACTIONS.minBy { abs(it.first - frac) }
+            if (abs(frac - value) / value <= FRACTION_TOLERANCE) {
+                return if (whole > 0) "$whole$glyph" else glyph
+            }
         }
-        val whole = floor(q).toLong()
-        val frac = q - whole
-        if (frac < 0.06) return whole.toString()
-        if (frac > 0.94) return (whole + 1).toString()
-        val match = FRACTIONS.minByOrNull { abs(it.first - frac) }!!
-        return if (abs(match.first - frac) < 0.06) {
-            if (whole > 0) "$whole${match.second}" else match.second
-        } else {
-            val r = (q * 100).roundToInt() / 100.0
-            r.toString().trimEnd('0').trimEnd('.')
+        if (q < 1) {
+            return plain(BigDecimal.valueOf(q).round(MathContext(TINY_DIGITS, RoundingMode.HALF_UP)))
         }
+        if (metric) {
+            val rounded = q.roundToLong()
+            if (abs(rounded - q) / q <= METRIC_WHOLE_TOLERANCE) return rounded.toString()
+            return plain(BigDecimal.valueOf(q).setScale(1, RoundingMode.HALF_UP))
+        }
+        return plain(BigDecimal.valueOf(q).setScale(2, RoundingMode.HALF_UP))
     }
+
+    // "12.50" -> "12.5", "3.00" -> "3". BigDecimal never uses the phone's decimal comma.
+    private fun plain(d: BigDecimal): String = d.stripTrailingZeros().toPlainString()
 
     /** "200 g spaghetti, minced" style line used for copy/share. */
     fun line(quantity: Double?, unit: String?, name: String, note: String?): String = buildString {
