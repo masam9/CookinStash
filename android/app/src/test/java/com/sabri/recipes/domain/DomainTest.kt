@@ -19,6 +19,49 @@ class IngredientFormatterTest {
 
     @Test fun unknownServingsLeavesQuantity() = assertEquals(3.0, IngredientFormatter.scale(3.0, null, 4)!!, 1e-9)
 
+    // Not metric, a whole number counts like a fraction of size 1: the part after the whole number
+    // must be within 1.5% of 0 or 1. Measured like the fractions, so 100.3 stays "100.3" like 12.3.
+    @Test fun nearWholeShowsTheWhole() {
+        assertEquals("1", f(0.99, "cup"))
+        assertEquals("2", f(2.01, "cup"))
+        assertEquals("4", f(3.986, "tbsp"))
+        assertEquals("1.98", f(1.98, "cup"))
+        assertEquals("0.98", f(0.98, null))
+        assertEquals("100.3", f(100.3, "cup"))
+        assertEquals("0.01", f(0.01, "tsp")) // never snaps to 0
+    }
+
+    // Gemini sends ⅓ as 0.33 and ⅔ as 0.67. Scaling starts from what I see (⅓, ⅔), so doubling
+    // or tripling gives what I'd measure, not "1.34" or "0.99".
+    @Test fun scalingStartsFromTheShownFraction() {
+        fun scaled(q: Double, from: Int, to: Int, unit: String?) = f(IngredientFormatter.scale(q, from, to, unit), unit)
+        assertEquals("1", scaled(0.33, 2, 6, "cup"))
+        assertEquals("1⅓", scaled(0.33, 2, 8, "cup"))
+        assertEquals("1⅓", scaled(0.67, 2, 4, "cup"))
+        assertEquals("2", scaled(0.67, 2, 6, "cup"))
+        assertEquals("1", scaled(0.67, 4, 6, "tbsp"))
+        assertEquals("2", scaled(0.99, 2, 4, "cup"))
+        assertEquals("½", scaled(0.33, 4, 6, "cup"))
+    }
+
+    @Test fun scalingKeepsAmountsThatAreNotNearAFraction() {
+        assertEquals(0.6, IngredientFormatter.scale(0.3, 2, 4, "cup")!!, 1e-9)
+        assertEquals(24.6, IngredientFormatter.scale(12.3, 2, 4, "cup")!!, 1e-9)
+    }
+
+    // Metric is never snapped: 0.33 l doubles to 0.66 l, 800/3 g to 533.33 g ("533").
+    @Test fun scalingDoesNotSnapMetric() {
+        assertEquals(0.66, IngredientFormatter.scale(0.33, 2, 4, "l")!!, 1e-9)
+        assertEquals("533", f(IngredientFormatter.scale(800.0 / 3, 2, 4, "g"), "g"))
+    }
+
+    // Without scaling, the stored number comes back exactly.
+    @Test fun sameServingsKeepsTheExactNumber() {
+        assertEquals(0.33, IngredientFormatter.scale(0.33, 2, 2, "cup")!!, 0.0)
+        assertEquals(0.33, IngredientFormatter.scale(0.33, null, 4, "cup")!!, 0.0)
+        assertEquals(0.33, IngredientFormatter.scale(0.33, 2, null, "cup")!!, 0.0)
+    }
+
     @Test fun formatsFractions() {
         assertEquals("½", IngredientFormatter.formatQuantity(0.5, "cup"))
         assertEquals("1½", IngredientFormatter.formatQuantity(1.5, "tbsp"))
