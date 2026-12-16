@@ -36,7 +36,7 @@ import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.IngredientEntity
 import com.sabri.recipes.data.db.RecipeEntity
 import com.sabri.recipes.domain.IngredientFormatter
-import com.sabri.recipes.domain.QuantityParser
+import com.sabri.recipes.domain.QuantityDraft
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
@@ -57,6 +57,10 @@ data class IngredientDraft(
     val name: String = "",
     val note: String = "",
     val section: String = "",
+    // What the amount field was filled with, and the stored number behind it. Both null for a new
+    // ingredient. Saving keeps the stored number while the field still shows that text.
+    val filledQuantity: String? = null,
+    val originalQuantity: Double? = null,
 )
 
 class EditViewModel(private val repo: RecipeRepository, private val recipeId: Long) : ViewModel() {
@@ -85,10 +89,13 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
                 cook = r.cookMinutes?.toString().orEmpty()
                 steps = r.steps.joinToString("\n")
                 ingredients.addAll(full.sortedIngredients.map {
+                    val shown = IngredientFormatter.formatQuantity(it.quantity, it.unit)
                     IngredientDraft(
                         key = nextKey++,
-                        quantity = IngredientFormatter.formatQuantity(it.quantity, it.unit),
+                        quantity = shown,
                         unit = it.unit.orEmpty(), name = it.name, note = it.note.orEmpty(), section = it.section.orEmpty(),
+                        filledQuantity = shown,
+                        originalQuantity = it.quantity,
                     )
                 })
             }
@@ -128,7 +135,7 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
             IngredientEntity(
                 recipeId = recipe.id, position = 0,
                 section = it.section.trim().ifEmpty { null },
-                quantity = QuantityParser.parse(it.quantity),
+                quantity = QuantityDraft.resolve(it.quantity, it.filledQuantity, it.originalQuantity),
                 unit = it.unit.trim().ifEmpty { null },
                 name = it.name.trim(),
                 note = it.note.trim().ifEmpty { null },

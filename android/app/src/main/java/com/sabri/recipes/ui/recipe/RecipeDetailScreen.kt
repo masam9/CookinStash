@@ -555,7 +555,7 @@ private fun RecipeSheet(
                             SheetRow {
                                 IngredientRow(
                                     ing = ing,
-                                    quantity = IngredientFormatter.scale(ing.quantity, base, current),
+                                    quantity = IngredientFormatter.scale(ing.quantity, base, current, ing.unit),
                                     checked = ing.id in checked,
                                     onToggle = { onToggle(ing.id) },
                                     roll = roll,
@@ -825,7 +825,7 @@ private fun ingredientText(item: RecipeWithDetails, base: Int?, current: Int?): 
     item.sortedIngredients.forEach { ing ->
         if (ing.section != null && ing.section != section) append("\n").append(ing.section).append(":\n")
         section = ing.section
-        val q = IngredientFormatter.scale(ing.quantity, base, current)
+        val q = IngredientFormatter.scale(ing.quantity, base, current, ing.unit)
         append("• ").append(IngredientFormatter.line(q, ing.unit, ing.name, ing.note)).append("\n")
     }
 }
