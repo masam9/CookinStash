@@ -177,15 +177,38 @@ class IngredientFormatterTest {
         }
     }
 
+    @Test fun writtenOutMetricUnitsAreMetric() {
+        val units = listOf(
+            "g", "gram", "grams", "gramm", "Gramm", "kg", "kilogram", "kilograms", "kilogramm",
+            "Kilogramm", "kilo", "kilos", "mg", "milligram", "milligrams", "milligramm",
+            "ml", "milliliter", "milliliters", "millilitre", "millilitres",
+            "cl", "centiliter", "centiliters", "centilitre", "centilitres",
+            "dl", "deciliter", "deciliters", "decilitre", "decilitres",
+            "l", "liter", "liters", "Liter", "litre", "litres",
+            "g.", " ML ", "Gramm.", "KG", " l ", "\tml\n",
+        )
+        for (unit in units) assertEquals("'$unit'", "0.5", f(0.5, unit))
+    }
+
+    @Test fun spoonsAndCupsAreNotMetric() {
+        for (unit in listOf("EL", "TL", "tbsp", "tsp", "cup", "cups", "Prise", "clove", "", " ", null)) {
+            assertEquals("'$unit'", "½", f(0.5, unit))
+        }
+    }
+
+    @Test fun onlyOneTrailingDotIsDropped() = assertEquals("½", f(0.5, "g.."))
+
     @Test fun formatsLine() {
         assertEquals("3 clove garlic, minced", IngredientFormatter.line(3.0, "clove", "garlic", "minced"))
         assertEquals("salt, to taste", IngredientFormatter.line(null, null, "salt", "to taste"))
     }
 
-    @Test fun lineUsesTheNewRule() {
+    @Test fun lineUsesTheNewRuleAndKeepsTheUnitAsStored() {
         assertEquals("12½ cups flour", IngredientFormatter.line(12.5, "cups", "flour", null))
         assertEquals("12.5 g sugar", IngredientFormatter.line(12.5, "g", "sugar", null))
+        assertEquals("0.5 Gramm Hefe", IngredientFormatter.line(0.5, "Gramm", "Hefe", null))
         assertEquals("0.03 tsp salt, fine", IngredientFormatter.line(0.03, "tsp", "salt", "fine"))
+        assertEquals("1.5 Liter Milch", IngredientFormatter.line(1.5, "Liter", "Milch", ""))
         assertEquals("2 eggs", IngredientFormatter.line(2.0, null, "eggs", null))
     }
 }

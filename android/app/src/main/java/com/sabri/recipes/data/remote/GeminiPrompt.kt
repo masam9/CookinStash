@@ -14,12 +14,15 @@ Rules:
 - Split each ingredient into quantity (number), unit, name and note. Convert fractions and
   unicode fractions to decimals (½ -> 0.5, 1 1/2 -> 1.5). Ranges like "2-3" use the lower number
   and put "2-3" in the note.
+- For metric units, write exactly g, kg, mg, ml, l, cl or dl, even when the post writes them out
+  (e.g. "Gramm" -> g, "liters" -> l, "Milliliter" -> ml).
 - Never invent quantities. If an amount isn't stated or shown, use null. If you estimated an
   amount from what is visible in the video, add a warning saying so.
 - If ingredients are grouped (e.g. "For the sauce:"), put the group name in `section`.
 - Steps: short, imperative, one action per step.
 - Ignore hashtags, promo codes, links, "follow for more" and other non-recipe text.
-- Keep the post's language; don't translate.
+- Keep the post's language; don't translate. The only exception is the metric unit
+  abbreviations above.
 - If there is no actual recipe (e.g. the caption only says "recipe in the video" and no video
   is given), set is_recipe=false, return empty lists and confidence "low"."""
 
@@ -40,7 +43,7 @@ Rules:
             "properties": {
               "section": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Group heading such as \"Sauce\" or \"Dough\", or null if the recipe has no groups."},
               "quantity": {"anyOf": [{"type": "number"}, {"type": "null"}], "description": "Numeric amount (convert fractions: 1/2 -> 0.5). Null for 'to taste' / unspecified."},
-              "unit": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Unit like \"g\", \"ml\", \"cup\", \"tbsp\", \"tsp\", \"clove\". Null for countable items (\"2 eggs\")."},
+              "unit": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Unit like \"g\", \"ml\", \"cup\", \"tbsp\", \"tsp\", \"clove\". For metric units use exactly \"g\", \"kg\", \"mg\", \"ml\", \"l\", \"cl\" or \"dl\", even when the post writes them out (\"Gramm\" -> \"g\", \"liters\" -> \"l\"). Other units keep the post's language. Null for countable items (\"2 eggs\")."},
               "name": {"description": "Ingredient name only, lowercase, e.g. \"spaghetti\".", "type": "string"},
               "note": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Prep or extra info, e.g. \"minced\", \"to taste\", \"optional\"."}
             },

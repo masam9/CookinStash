@@ -32,14 +32,27 @@ object IngredientFormatter {
     // Below 1, I show 2 significant digits, so a small amount never turns into "0".
     private const val TINY_DIGITS = 2
 
-    // Units where fractions read badly ("½ g"); they get decimals instead.
-    private val METRIC = setOf("g", "gram", "grams", "kg", "ml", "l", "mg", "cl", "dl")
+    // Units where fractions read badly ("½ g"); they get decimals instead. Compared after
+    // normalizeUnit, so "Gramm", " ML " and "g." count too. EL, TL, tbsp, tsp, cup are not metric.
+    private val METRIC = setOf(
+        "g", "gram", "grams", "gramm",
+        "kg", "kilogram", "kilograms", "kilogramm", "kilo", "kilos",
+        "mg", "milligram", "milligrams", "milligramm",
+        "ml", "milliliter", "milliliters", "millilitre", "millilitres",
+        "cl", "centiliter", "centiliters", "centilitre", "centilitres",
+        "dl", "deciliter", "deciliters", "decilitre", "decilitres",
+        "l", "liter", "liters", "litre", "litres",
+    )
+
+    private fun normalizeUnit(unit: String): String = unit.trim().lowercase().removeSuffix(".")
+
+    private fun isMetric(unit: String?): Boolean = unit != null && normalizeUnit(unit) in METRIC
 
     fun formatQuantity(q: Double?, unit: String? = null): String {
         if (q == null) return ""
         if (q.isNaN() || q.isInfinite()) return ""
         if (q <= 0) return "0"
-        val metric = unit?.lowercase()?.trim() in METRIC
+        val metric = isMetric(unit)
         if (!metric) {
             val whole = floor(q).toLong()
             val frac = q - whole
