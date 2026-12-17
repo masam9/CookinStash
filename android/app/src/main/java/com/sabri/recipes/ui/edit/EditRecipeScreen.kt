@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -76,17 +77,21 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
     var saving by mutableStateOf(false)
         private set
 
-    /** I chose "Discard": the screen is on its way out, so back does nothing and nothing asks. */
-    var discarded by mutableStateOf(false)
+    /** The id the save returned. The screen navigates when it's set (see EditRecipeScreen). */
+    var savedId by mutableStateOf<Long?>(null)
+        private set
+
+    /** I'm leaving without saving (Discard, or Back with nothing changed): the screen is on its way out. */
+    var left by mutableStateOf(false)
         private set
 
     /** Something would be lost by leaving now. Compares what Save would write, see [savable]. */
     val hasChanges by derivedStateOf {
-        !saving && !discarded && draftChanged(draft(), loadedSnapshot)
+        !saving && !left && draftChanged(draft(), loadedSnapshot)
     }
 
-    /** Leaving is already under way (a save or a discard): back is caught and ignored. */
-    val closing get() = saving || discarded
+    /** Leaving is already under way (a save, Discard or Back): back and Save are ignored. */
+    val closing get() = saving || left
 
     private fun draft() = EditDraft(title, servings, prep, cook, steps, ingredients.toList())
 
@@ -134,12 +139,16 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
 
     val canSave get() = title.isNotBlank() && !closing
 
-    fun discard() {
-        discarded = true
+    fun leave() {
+        left = true
     }
 
-    /** Saves once. A second tap while it runs (or after it's done) does nothing. */
-    fun save(onSaved: (Long) -> Unit) {
+    /**
+     * Saves once. A second tap while it runs (or after it's done) does nothing. When it's done,
+     * [savedId] is set and the screen navigates. Not a callback from here: after a rotation during
+     * the save, it would hold the old screen's navigation and nothing would happen.
+     */
+    fun save() {
         if (closing || title.isBlank()) return
         saving = true
         val toSave = draft().savable()
@@ -164,11 +173,11 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
                         section = it.section, quantity = it.quantity, unit = it.unit, name = it.name, note = it.note,
                     )
                 }
-                val id = repo.saveEdited(recipe, items)
+                savedId = repo.saveEdited(recipe, items)
                 done = true
-                onSaved(id)
             } finally {
-                // Only a failed save lets me tap Save again; after a good one the screen is leaving.
+                // If the save is cancelled before it's done, Save works again. After a good one the
+                // screen is leaving. (A save that throws still crashes, as before.)
                 if (!done) saving = false
             }
         }
@@ -186,16 +195,21 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
     // Back (gesture or the top button): ask only when something would be lost. Otherwise the handler
-    // is off, so the system's predictive back animation still plays. While saving or discarding,
+    // is off, so the system's predictive back animation still plays. While saving or leaving,
     // back is caught and does nothing, so the screen can't be left twice.
     fun back() {
         when {
             vm.closing -> Unit
             vm.hasChanges -> confirmDiscard = true
-            else -> onBack()
+            else -> {
+                vm.leave()
+                onBack()
+            }
         }
     }
     BackHandler(enabled = vm.hasChanges || vm.closing) { back() }
+    // Navigates with this composition's onSaved, so it also works when the save ends after a rotation.
+    LaunchedEffect(vm.savedId) { vm.savedId?.let(onSaved) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -203,7 +217,7 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
             CookTopBar(
                 title = if (recipeId == 0L) "New recipe" else "Edit recipe",
                 onBack = { back() },
-                actions = { CookTextButton("Save", onClick = { vm.save(onSaved) }, enabled = vm.canSave) },
+                actions = { CookTextButton("Save", onClick = vm::save, enabled = vm.canSave) },
             )
         },
     ) { padding ->
@@ -259,8 +273,9 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
         }
     }
 
-    // Back or a tap outside the dialog means "Keep editing".
-    AnimatedDialog(value = if (confirmDiscard) Unit else null, onDismissRequest = { confirmDiscard = false }) {
+    // Back or a tap outside the dialog means "Keep editing". Only shown while there's something to
+    // lose: after the app was killed with the dialog open, the reloaded draft has nothing to discard.
+    AnimatedDialog(value = if (confirmDiscard && vm.hasChanges) Unit else null, onDismissRequest = { confirmDiscard = false }) {
         DialogCard(
             title = "Discard changes?",
             text = {
@@ -268,9 +283,13 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
             },
             confirmButton = {
                 DialogButton("Discard", onClick = {
-                    confirmDiscard = false
-                    vm.discard()
-                    onBack()
+                    // The dialog can still be tapped while it fades out: a second tap, or "Keep
+                    // editing" then "Discard", must not leave (or leave twice).
+                    if (confirmDiscard && !vm.closing) {
+                        confirmDiscard = false
+                        vm.leave()
+                        onBack()
+                    }
                 })
             },
             dismissButton = { DialogButton("Keep editing", onClick = { confirmDiscard = false }) },
