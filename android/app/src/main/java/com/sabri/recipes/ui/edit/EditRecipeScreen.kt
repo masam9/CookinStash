@@ -1,5 +1,6 @@
 package com.sabri.recipes.ui.edit
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +17,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,12 +40,14 @@ import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.IngredientEntity
 import com.sabri.recipes.data.db.RecipeEntity
 import com.sabri.recipes.domain.IngredientFormatter
-import com.sabri.recipes.domain.QuantityDraft
 import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.AnimatedDialog
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
 import com.sabri.recipes.ui.components.CookTextButton
 import com.sabri.recipes.ui.components.CookTopBar
+import com.sabri.recipes.ui.components.DialogButton
+import com.sabri.recipes.ui.components.DialogCard
 import com.sabri.recipes.ui.components.LabeledField
 import com.sabri.recipes.ui.components.SecondaryButton
 import com.sabri.recipes.ui.components.SectionHeading
@@ -49,19 +55,6 @@ import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-data class IngredientDraft(
-    val key: Long,
-    val quantity: String = "",
-    val unit: String = "",
-    val name: String = "",
-    val note: String = "",
-    val section: String = "",
-    // What the amount field was filled with, and the stored number behind it. Both null for a new
-    // ingredient. Saving keeps the stored number while the field still shows that text.
-    val filledQuantity: String? = null,
-    val originalQuantity: Double? = null,
-)
 
 class EditViewModel(private val repo: RecipeRepository, private val recipeId: Long) : ViewModel() {
     private var original: RecipeEntity? = null
@@ -76,9 +69,31 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
     var steps by mutableStateOf("")
     val ingredients = mutableStateListOf<IngredientDraft>()
 
+    // What Save would have written right after loading. Leaving asks first only when that changed.
+    private var loadedSnapshot by mutableStateOf<SavableRecipe?>(null)
+
+    /** A save is running or done. Save and back do nothing then, and leaving never asks. */
+    var saving by mutableStateOf(false)
+        private set
+
+    /** I chose "Discard": the screen is on its way out, so back does nothing and nothing asks. */
+    var discarded by mutableStateOf(false)
+        private set
+
+    /** Something would be lost by leaving now. Compares what Save would write, see [savable]. */
+    val hasChanges by derivedStateOf {
+        !saving && !discarded && draftChanged(draft(), loadedSnapshot)
+    }
+
+    /** Leaving is already under way (a save or a discard): back is caught and ignored. */
+    val closing get() = saving || discarded
+
+    private fun draft() = EditDraft(title, servings, prep, cook, steps, ingredients.toList())
+
     init {
         if (recipeId == 0L) {
             repeat(3) { addIngredient() }
+            loadedSnapshot = draft().savable()
         } else viewModelScope.launch {
             repo.getRecipe(recipeId)?.let { full ->
                 val r = full.recipe
@@ -99,6 +114,7 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
                     )
                 })
             }
+            loadedSnapshot = draft().savable()
             loaded = true
         }
     }
@@ -116,32 +132,46 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
         ingredients.removeAll { it.key == key }
     }
 
-    val canSave get() = title.isNotBlank()
+    val canSave get() = title.isNotBlank() && !closing
 
-    fun save(onSaved: (Long) -> Unit) = viewModelScope.launch {
-        val base = original ?: RecipeEntity(
-            title = "", servings = null, prepMinutes = null, cookMinutes = null,
-            sourceUrl = null, platform = null, author = null, thumbnailUrl = null, steps = emptyList(),
-        )
-        val recipe = base.copy(
-            title = title.trim(),
-            servings = servings.toIntOrNull(),
-            prepMinutes = prep.toIntOrNull(),
-            cookMinutes = cook.toIntOrNull(),
-            steps = steps.lines().map { it.trim().removePrefix("-").trim() }.filter { it.isNotEmpty() },
-            warnings = emptyList(), // the user has reviewed it
-        )
-        val items = ingredients.filter { it.name.isNotBlank() }.map {
-            IngredientEntity(
-                recipeId = recipe.id, position = 0,
-                section = it.section.trim().ifEmpty { null },
-                quantity = QuantityDraft.resolve(it.quantity, it.filledQuantity, it.originalQuantity),
-                unit = it.unit.trim().ifEmpty { null },
-                name = it.name.trim(),
-                note = it.note.trim().ifEmpty { null },
-            )
+    fun discard() {
+        discarded = true
+    }
+
+    /** Saves once. A second tap while it runs (or after it's done) does nothing. */
+    fun save(onSaved: (Long) -> Unit) {
+        if (closing || title.isBlank()) return
+        saving = true
+        val toSave = draft().savable()
+        viewModelScope.launch {
+            var done = false
+            try {
+                val base = original ?: RecipeEntity(
+                    title = "", servings = null, prepMinutes = null, cookMinutes = null,
+                    sourceUrl = null, platform = null, author = null, thumbnailUrl = null, steps = emptyList(),
+                )
+                val recipe = base.copy(
+                    title = toSave.title,
+                    servings = toSave.servings,
+                    prepMinutes = toSave.prepMinutes,
+                    cookMinutes = toSave.cookMinutes,
+                    steps = toSave.steps,
+                    warnings = emptyList(), // the user has reviewed it
+                )
+                val items = toSave.ingredients.map {
+                    IngredientEntity(
+                        recipeId = recipe.id, position = 0,
+                        section = it.section, quantity = it.quantity, unit = it.unit, name = it.name, note = it.note,
+                    )
+                }
+                val id = repo.saveEdited(recipe, items)
+                done = true
+                onSaved(id)
+            } finally {
+                // Only a failed save lets me tap Save again; after a good one the screen is leaving.
+                if (!done) saving = false
+            }
         }
-        onSaved(repo.saveEdited(recipe, items))
     }
 }
 
@@ -153,13 +183,26 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
     val scope = rememberCoroutineScope()
     // Removed ingredients shrink to 90 % and fade out first; then the others move up.
     var leaving by remember { mutableStateOf(setOf<Long>()) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+
+    // Back (gesture or the top button): ask only when something would be lost. Otherwise the handler
+    // is off, so the system's predictive back animation still plays. While saving or discarding,
+    // back is caught and does nothing, so the screen can't be left twice.
+    fun back() {
+        when {
+            vm.closing -> Unit
+            vm.hasChanges -> confirmDiscard = true
+            else -> onBack()
+        }
+    }
+    BackHandler(enabled = vm.hasChanges || vm.closing) { back() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             CookTopBar(
                 title = if (recipeId == 0L) "New recipe" else "Edit recipe",
-                onBack = onBack,
+                onBack = { back() },
                 actions = { CookTextButton("Save", onClick = { vm.save(onSaved) }, enabled = vm.canSave) },
             )
         },
@@ -214,6 +257,24 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
             item(key = "steps-heading") { SectionHeading("Steps, one per line", Modifier.padding(top = 6.dp)) }
             item(key = "steps") { LabeledField("Steps", vm.steps, { vm.steps = it }, singleLine = false, minLines = 6) }
         }
+    }
+
+    // Back or a tap outside the dialog means "Keep editing".
+    AnimatedDialog(value = if (confirmDiscard) Unit else null, onDismissRequest = { confirmDiscard = false }) {
+        DialogCard(
+            title = "Discard changes?",
+            text = {
+                Text(if (recipeId == 0L) "This recipe won't be saved." else "Your changes to this recipe won't be saved.")
+            },
+            confirmButton = {
+                DialogButton("Discard", onClick = {
+                    confirmDiscard = false
+                    vm.discard()
+                    onBack()
+                })
+            },
+            dismissButton = { DialogButton("Keep editing", onClick = { confirmDiscard = false }) },
+        )
     }
 }
 
