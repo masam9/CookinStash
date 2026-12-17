@@ -9,6 +9,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - Saving a recipe in Edit no longer changes amounts you didn't touch
 - Amounts show more precisely, for example 12½ cups instead of 13, and small amounts no longer show as 0
 - Metric units that are written out, like "Gramm" or "liters", now show decimals instead of fractions
+- Leaving Edit with unsaved changes now asks before throwing them away
+- Tapping Save twice no longer saves a new recipe twice
 
 ## [0.8.1] - 2026-12-15
 
