@@ -5,12 +5,16 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-21
+
 ### Fixed
 - Saving a recipe in Edit no longer changes amounts you didn't touch
 - Amounts show more precisely, for example 12½ cups instead of 13, and small amounts no longer show as 0
 - Metric units that are written out, like "Gramm" or "liters", now show decimals instead of fractions
 - Leaving Edit with unsaved changes now asks before throwing them away
 - Tapping Save twice no longer saves a new recipe twice
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.8.1...v0.8.2
 
 ## [0.8.1] - 2026-12-15
 
