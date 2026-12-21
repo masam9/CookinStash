@@ -14,8 +14,8 @@ android {
         applicationId = "com.sabri.recipes"
         minSdk = 31
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.8.1"
+        versionCode = 14
+        versionName = "0.8.2"
     }
 
     // Release signing comes from environment variables (GitHub Actions secrets, see docs/SETUP.md).
