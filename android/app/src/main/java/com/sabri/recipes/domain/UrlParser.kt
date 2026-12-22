@@ -55,24 +55,26 @@ object UrlParser {
     /**
      * The lowercase host of an http or https link, or null when it can't be read safely. Done by hand,
      * because java.net.URI refuses real links with odd characters in the path (`|`, spaces, a bare `%`),
-     * and only the part before the path matters here: the authority ends at the first `/`, `?`, `#` or
-     * `\` (browsers treat `\` like `/`), the user part ends at its last `@`, and a port must be digits.
-     * The host itself may only have letters, digits, dots and dashes.
+     * and only the part before the path matters here: the authority ends at the first `/`, `?` or `#`.
+     * An authority with `\` or `@` is never read: browsers treat `\` like `/` but Python (yt-dlp)
+     * doesn't, so `www.youtube.com\@evil.tld` means a different server to each of them, and real share
+     * links never have a user part. A port must be digits; the host may only have letters, digits,
+     * dots and dashes.
      */
     private fun hostOf(url: String): String? {
         val link = url.trim()
         val schemeEnd = link.indexOf("://")
         if (schemeEnd < 0 || link.substring(0, schemeEnd).lowercase() !in setOf("http", "https")) return null
         val rest = link.substring(schemeEnd + 3)
-        val authority = rest.substring(0, rest.indexOfAny(charArrayOf('/', '?', '#', '\\')).takeIf { it >= 0 } ?: rest.length)
-        val hostAndPort = authority.substringAfterLast('@')
-        val colon = hostAndPort.lastIndexOf(':')
+        val authority = rest.substring(0, rest.indexOfAny(charArrayOf('/', '?', '#')).takeIf { it >= 0 } ?: rest.length)
+        if ('\\' in authority || '@' in authority) return null
+        val colon = authority.lastIndexOf(':')
         val host = if (colon < 0) {
-            hostAndPort
+            authority
         } else {
-            val port = hostAndPort.substring(colon + 1)
+            val port = authority.substring(colon + 1)
             if (port.isNotEmpty() && !port.all { it in '0'..'9' }) return null
-            hostAndPort.substring(0, colon)
+            authority.substring(0, colon)
         }.lowercase().removeSuffix(".")
         return host.takeIf { HOST.matches(it) }
     }

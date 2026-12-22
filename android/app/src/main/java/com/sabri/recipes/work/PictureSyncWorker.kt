@@ -37,7 +37,7 @@ class PictureSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
                 store = app.pictures,
                 attempts = PictureAttempts(File(app.noBackupFilesDir, "picture_attempts.json")),
                 fromCache = { id, url -> copyFromImageCache(app, id, url) },
-                freshLink = { sourceUrl -> app.ytDlp.info(sourceUrl).thumbnail },
+                freshLink = { sourceUrl -> app.ytDlp.infoWithoutGeneric(sourceUrl).thumbnail },
             )
             sync.run(recipes) { isStopped }
             Result.success()

@@ -348,7 +348,6 @@ class UrlParserTest {
             "https://www.youtube.com" to "youtube",
             "https://www.youtube.com?v=a" to "youtube",
             "https://www.youtube.com#x" to "youtube",
-            "https://user@www.youtube.com/watch?v=a" to "youtube",
         )
         for ((url, platform) in real) assertEquals(url, platform, UrlParser.platformOf(url))
     }
@@ -362,6 +361,11 @@ class UrlParserTest {
             "https://youtube.com@evil.tld/watch",
             "https://www.youtube.com:443@evil.tld/",
             "https://evil.tld\\@www.youtube.com/",
+            "https://www.youtube.com\\@evil.tld/x",
+            "https://evil.tld;@www.youtube.com/x",
+            "https://www.tiktok.com\\@evil.tld/@a/video/1",
+            "https://www.youtube.com\\/x",
+            "https://user@www.youtube.com/watch?v=a", // real share links never have a user part
             "https://evil.tld\\.youtube.com/",
             "https://faketiktok.com/@a/video/1",
             "https://tiktok.com.evil.tld/@a",
