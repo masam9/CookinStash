@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.room.withTransaction
 import com.sabri.recipes.data.PictureStore
@@ -60,6 +61,13 @@ class BackupController(
             override fun deleteTarget(target: Uri) {
                 DocumentsContract.deleteDocument(resolver, target)
             }
+
+            // The file's size from its provider; unknown counts as not empty, so it's never deleted.
+            override fun isEmptyTarget(target: Uri): Boolean =
+                resolver.query(target, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    val i = c.getColumnIndex(OpenableColumns.SIZE)
+                    c.moveToFirst() && i >= 0 && !c.isNull(i) && c.getLong(i) == 0L
+                } ?: false
 
             override fun openSource(source: Uri): InputStream =
                 resolver.openInputStream(source) ?: throw FileNotFoundException("no input stream")

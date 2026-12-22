@@ -43,6 +43,9 @@ interface BackupIo<T> {
     /** Deletes the file the "save to" picker made. Blocking; may throw. */
     fun deleteTarget(target: T)
 
+    /** True when the picked file has no bytes (false when that can't be told). Blocking; may throw. */
+    fun isEmptyTarget(target: T): Boolean = false
+
     /** Opens the file the "open" picker returned. Blocking. */
     fun openSource(source: T): InputStream
 }
@@ -112,6 +115,11 @@ class BackupEngine<T>(
     private var run = 0
     private var job: Job? = null
     private var exportTarget: T? = null
+
+    // Picked files this app has started writing to (guarded by lock). Only these, and files that are
+    // still empty, may be emptied or deleted: the "save to" picker can hand back a file that was
+    // already there when I chose to overwrite it, and until the export writes to it, it's mine.
+    private val written = mutableSetOf<T>()
     private var pending: Pending? = null
     private val inUse = mutableSetOf<File>()
 
@@ -125,7 +133,7 @@ class BackupEngine<T>(
         synchronized(lock) {
             if (isBusy()) {
                 // A second tap opened the picker again while one runs: its empty file mustn't stay behind.
-                if (target != exportTarget) later { quietly { io.deleteTarget(target) } }
+                if (target != exportTarget) later { quietly { removeTarget(target) } }
                 return
             }
             leaveFinishedCard(next = target)
@@ -236,18 +244,22 @@ class BackupEngine<T>(
                 throw SelfCheckFailed(BackupProblem.EXPORT_FAILED, "counts differ")
             }
             withContext(ioDispatcher) {
+                // Marked before opening: "wt" may empty the file even if opening then fails.
+                synchronized(lock) { written += target }
                 io.openTarget(target).use { out -> zip.inputStream().use { copy(it, out) } }
             }
             set(id, BackupState.Saved(plan.recipes, plan.pictures.size, plan.missing))
             log("export: ${plan.recipes} recipes, ${plan.pictures.size} pictures, ${plan.missing} missing")
         } catch (e: Throwable) {
             if (e is CancellationException || !currentCoroutineContext().isActive) {
-                quietly { io.deleteTarget(target) } // no empty or half file stays at the picked place
+                quietly { removeTarget(target) } // no empty or half file stays at the picked place
                 log("export cancelled")
                 if (e is CancellationException) throw e
                 return
             }
-            quietly { io.openTarget(target).close() } // empty it; it's deleted when the card is left
+            // A half-written file is emptied (it's deleted when the card is left); one I never wrote to
+            // stays exactly as it was.
+            if (synchronized(lock) { target in written }) quietly { io.openTarget(target).close() }
             val problem = when {
                 e.isNoSpace() || (e is SelfCheckFailed && e.problem == BackupProblem.NO_SPACE) -> BackupProblem.NO_SPACE
                 // Over a limit (too many recipes, a very long text): "too big", my recipes are fine.
@@ -377,9 +389,16 @@ class BackupEngine<T>(
         val s = _state.value
         val old = exportTarget
         if (s is BackupState.Failed && s.flow == BackupFlow.EXPORT && old != null && old != next) {
-            later { quietly { io.deleteTarget(old) } }
+            later { quietly { removeTarget(old) } }
         }
         if (old != next) exportTarget = null
+    }
+
+    /** Deletes the picked [target] if this app wrote to it or it's empty; a file that was already there stays. Blocking. */
+    private fun removeTarget(target: T) {
+        val mine = synchronized(lock) { target in written }
+        if (mine || io.isEmptyTarget(target)) io.deleteTarget(target)
+        synchronized(lock) { written -= target }
     }
 
     private fun set(id: Int, state: BackupState) = synchronized(lock) {

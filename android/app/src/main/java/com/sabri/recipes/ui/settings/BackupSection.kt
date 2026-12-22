@@ -546,9 +546,11 @@ private fun CancelButton(onClick: () -> Unit, top: Dp) {
 private fun Progress(title: String, done: Int, total: Int, cancel: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         StepTitle(title, MaterialTheme.typography.bodyLarge, Modifier.weight(1f), bold = true, center = false)
-        Counter(done, total)
+        // An export shows its card before it knows how many recipes there are: no "0 of 0" then.
+        if (total > 0) Counter(done, total)
     }
-    val fraction = if (total <= 0) 1f else (done.toFloat() / total).coerceIn(0f, 1f)
+    // Empty until the total is known, so the bar never flashes full and runs back.
+    val fraction = if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
     val shownFraction by animateFloatAsState(fraction, Motion.tween(Motion.Medium, Motion.Standard), label = "backupBar")
     val track = MaterialTheme.colorScheme.outlineVariant
     val bar = MaterialTheme.colorScheme.primary

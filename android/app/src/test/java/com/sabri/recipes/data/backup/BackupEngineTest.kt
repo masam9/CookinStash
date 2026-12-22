@@ -66,6 +66,13 @@ class BackupEngineTest {
             deleted += target
             documents.remove(target)
         }
+        // A file the picker just made has no bytes yet; one I chose to overwrite still has its old ones.
+        override fun isEmptyTarget(target: String): Boolean = (documents[target]?.size() ?: 0) == 0
+
+        /** A file that's already there, which I picked in the "save to" picker to overwrite. */
+        fun existing(target: String, bytes: ByteArray = "my old backup".toByteArray()) {
+            documents[target] = ByteArrayOutputStream().apply { write(bytes) }
+        }
         override fun openSource(source: String): InputStream {
             onOpenSource()
             return ByteArrayInputStream(sources.getValue(source))
@@ -268,6 +275,47 @@ class BackupEngineTest {
         advanceUntilIdle()
         assertEquals(BackupState.Idle, e.state.value)
         assertEquals(listOf("doc"), io.deleted)
+    }
+
+    // The "save to" picker can hand back a file that's already there when I choose to overwrite it.
+    // Until the export starts writing to it, that file is mine: never emptied, never deleted.
+
+    @Test fun cancelBeforeWritingKeepsAFileThatWasAlreadyThere() = runTest {
+        val io = FakeIo(myLibrary(), "keep-cancel")
+        io.existing("old")
+        val e = engine(io)
+        e.export("old")
+        e.cancel()
+        advanceUntilIdle()
+        assertEquals(BackupState.Idle, e.state.value)
+        assertTrue(io.deleted.isEmpty())
+        assertEquals("my old backup", io.documents.getValue("old").toString())
+    }
+
+    @Test fun aFailureBeforeWritingKeepsAFileThatWasAlreadyThere() = runTest {
+        val io = FakeIo(myLibrary(), "keep-fail")
+        io.existing("old")
+        val e = engine(io, limits = BackupLimits(recipes = 3))
+        e.export("old")
+        advanceUntilIdle()
+        assertEquals(BackupState.Failed(BackupProblem.TOO_BIG, BackupFlow.EXPORT), e.state.value)
+        assertEquals("my old backup", io.documents.getValue("old").toString())
+        e.cancel()
+        advanceUntilIdle()
+        assertTrue(io.deleted.isEmpty())
+        assertEquals("my old backup", io.documents.getValue("old").toString())
+    }
+
+    @Test fun aRefusedSecondExportKeepsAFileThatWasAlreadyThere() = runTest {
+        val io = FakeIo(myLibrary(), "keep-second")
+        io.existing("old")
+        val e = engine(io)
+        e.export("doc")
+        e.export("old") // refused: one is running
+        advanceUntilIdle()
+        assertTrue(e.state.value is BackupState.Saved)
+        assertTrue(io.deleted.isEmpty())
+        assertEquals("my old backup", io.documents.getValue("old").toString())
     }
 
     @Test fun aLibraryOverTheLimitsFailsTheExportAsTooBig() = runTest {
