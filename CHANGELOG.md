@@ -5,6 +5,12 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Added
+- Export all your recipes, categories and pictures into one backup file, and import them again, for example on a new phone
+
+### Fixed
+- Links from sites that only look like YouTube, TikTok or Instagram are no longer treated as the real ones
+
 ## [0.8.2] - 2026-12-21
 
 ### Fixed
