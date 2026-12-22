@@ -15,6 +15,7 @@ import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /** What checking a backup file found. */
@@ -90,6 +91,7 @@ object BackupReader {
             if (first == null || first.name != BackupFormat.JSON_ENTRY) throw Refusal(BackupProblem.NOT_A_BACKUP, "not ours")
             sawBackupJson = true
             entries = 1
+            val names = HashSet<String>().apply { add(nameKey(first.name)) }
             val jsonBytes = ByteArrayOutputStream()
             readEntry(zip, limits.jsonBytes, "json", jsonBytes)
             val file = parse(jsonBytes.toString(Charsets.UTF_8.name()))
@@ -103,7 +105,7 @@ object BackupReader {
                 val entry = zip.nextEntry ?: break
                 if (++entries > limits.entries) throw Refusal(BackupProblem.TOO_BIG, "entries")
                 val name = entry.name
-                if (name == BackupFormat.JSON_ENTRY) throw Refusal(BackupProblem.DAMAGED, "json twice")
+                if (!names.add(nameKey(name))) throw Refusal(BackupProblem.DAMAGED, "name twice")
                 val number = BackupFormat.pictureNumber(name)
                 when {
                     number == null -> readEntry(zip, Long.MAX_VALUE, "", null)
@@ -124,6 +126,13 @@ object BackupReader {
                 pictures = wanted.count { it in good },
             )
         }
+
+        /**
+         * What a name is remembered by to find one twice: the name itself, or a SHA-256 of a long one,
+         * so 10,000 names of up to 64 KB each can't fill the memory.
+         */
+        private fun nameKey(name: String): String =
+            if (name.length <= 200) "=$name" else "#" + MessageDigest.getInstance("SHA-256").digest(name.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
         /** Reads backup.json: format and version first, then the rest. */
         private fun parse(text: String): BackupJsonFile {
@@ -216,11 +225,16 @@ object BackupReader {
         private fun sanitize(file: BackupJsonFile): Pair<List<ImportCategory>, List<ImportRecipe>> {
             if (file.recipes.size > limits.recipes) throw Refusal(BackupProblem.TOO_BIG, "recipes")
             if (file.categories.size > limits.categories) throw Refusal(BackupProblem.TOO_BIG, "categories")
+            // Each picture belongs to one recipe. Shared, it would be copied once per recipe after the commit.
+            val numbers = HashSet<Int>()
+            file.recipes.forEach { r -> r.picture?.let { if (!numbers.add(it)) throw Refusal(BackupProblem.DAMAGED, "picture shared") } }
 
             val categories = LinkedHashMap<String, ImportCategory>() // by the name's key, first one wins
             fun addCategory(name: String, emoji: String) {
                 val trimmed = text(name).trim()
-                if (trimmed.isNotEmpty()) categories.getOrPut(key(trimmed)) { ImportCategory(trimmed, text(emoji).trim()) }
+                if (trimmed.isNotEmpty()) {
+                    categories.getOrPut(key(trimmed)) { ImportCategory(trimmed, text(emoji).trim().takeIf { it.length <= BackupLimits.EMOJI }.orEmpty()) }
+                }
             }
             file.categories.forEach { addCategory(it.name, it.emoji) }
 
@@ -252,7 +266,7 @@ object BackupReader {
                     ingredients = r.ingredients.map { i ->
                         ImportIngredient(
                             section = optional(i.section),
-                            quantity = i.quantity?.takeIf { it.isFinite() },
+                            quantity = i.quantity?.takeIf { it.isFinite() && it in 0.0..BackupLimits.MAX_AMOUNT },
                             unit = optional(i.unit),
                             name = text(i.name),
                             note = optional(i.note),

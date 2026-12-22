@@ -102,7 +102,7 @@ class PictureStore(
                     else -> source.inputStream().use { write(id, it) }
                 }
             }
-            if (error != null) failed(id, error, null) else stored(id, "copied from the image cache", null)
+            if (error != null) failed(id, error, null) else stored(id, "copied from a file", null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

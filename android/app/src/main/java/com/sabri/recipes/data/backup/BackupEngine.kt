@@ -123,10 +123,15 @@ class BackupEngine<T>(
 
     fun export(target: T) {
         synchronized(lock) {
-            if (isBusy()) return
+            if (isBusy()) {
+                // A second tap opened the picker again while one runs: its empty file mustn't stay behind.
+                if (target != exportTarget) later { quietly { io.deleteTarget(target) } }
+                return
+            }
             leaveFinishedCard(next = target)
             exportTarget = target
             val id = ++run
+            _state.value = BackupState.Packing(0, 0, emptyList()) // the card opens now; the counts follow
             job = scope.launch { runExport(id, target) }
         }
     }
@@ -155,28 +160,33 @@ class BackupEngine<T>(
             val p = pending ?: return
             pending = null
             val id = ++run
-            _state.value = BackupState.Adding(0, p.plan.summary.newWithPictures, covers(p.plan.newRecipes, ADDING_COVERS))
+            _state.value = BackupState.Adding(0, p.plan.newRecipes.size, covers(p.plan.newRecipes, ADDING_COVERS))
             job = scope.launch { runAdd(id, p) }
         }
     }
 
+    /**
+     * Decided from the state only, never from whether a job is still running: a job that was cancelled
+     * or has just set its last card may still be finishing (blocked in a read or a delete), and [run]
+     * already keeps it from changing the state.
+     */
     fun cancel() {
         synchronized(lock) {
-            val s = _state.value
-            when {
-                s is BackupState.Adding -> return // saved in one step already: nothing left to cancel
-                s is BackupState.Asking -> { // the import job may still be finishing; its folder is ours now
+            when (_state.value) {
+                is BackupState.Adding -> return // saved in one step already: nothing left to cancel
+                is BackupState.Asking -> { // the import job may still be finishing; its folder is ours now
                     run++
                     pending?.let { p -> later { deleteFolder(p.dir) } }
                     pending = null
                     _state.value = BackupState.Idle
                 }
-                job?.isActive == true -> { // Packing or Checking: the job cleans up after itself
+                is BackupState.Packing, BackupState.Checking -> { // the job cleans up after itself
                     run++
                     job?.cancel()
                     _state.value = BackupState.Idle
                 }
                 else -> {
+                    run++
                     leaveFinishedCard(next = null)
                     _state.value = BackupState.Idle
                 }
@@ -240,6 +250,8 @@ class BackupEngine<T>(
             quietly { io.openTarget(target).close() } // empty it; it's deleted when the card is left
             val problem = when {
                 e.isNoSpace() || (e is SelfCheckFailed && e.problem == BackupProblem.NO_SPACE) -> BackupProblem.NO_SPACE
+                // Over a limit (too many recipes, a very long text): "too big", my recipes are fine.
+                e is SelfCheckFailed && e.problem == BackupProblem.TOO_BIG -> BackupProblem.TOO_BIG
                 else -> BackupProblem.EXPORT_FAILED
             }
             set(id, BackupState.Failed(problem, BackupFlow.EXPORT))
@@ -324,13 +336,14 @@ class BackupEngine<T>(
                 return
             }
             // Saved. Now the pictures, never before the commit: a rolled-back insert's ids are used again.
+            // The counter counts recipes, with or without a picture.
             val covers = covers(committed.added.map { it.recipe }, ADDING_COVERS)
-            val withPictures = committed.added.filter { it.recipe.picture != null }
-            set(id, BackupState.Adding(0, withPictures.size, covers))
+            val total = committed.added.size
+            set(id, BackupState.Adding(0, total, covers))
             var placed = 0
-            withPictures.forEachIndexed { i, added ->
+            committed.added.forEachIndexed { i, added ->
                 if (quietlyPut(added)) placed++
-                set(id, BackupState.Adding(i + 1, withPictures.size, covers))
+                set(id, BackupState.Adding(i + 1, total, covers))
             }
             val stored = committed.added.take(ADDING_COVERS).map { BackupCover(it.recipe.title, io.pictureFile(it.id)) }
             set(id, BackupState.Added(committed.added.size, committed.skipped, stored))
@@ -353,7 +366,11 @@ class BackupEngine<T>(
 
     // --- Helpers -------------------------------------------------------------------------------------
 
-    private fun isBusy(): Boolean = job?.isActive == true || _state.value is BackupState.Asking
+    /** From the state only (see [cancel]). */
+    private fun isBusy(): Boolean = when (_state.value) {
+        is BackupState.Packing, BackupState.Checking, is BackupState.Asking, is BackupState.Adding -> true
+        else -> false
+    }
 
     /** Leaving a failed export's card: the empty file at the picked place goes, unless it's tried again. */
     private fun leaveFinishedCard(next: T?) {

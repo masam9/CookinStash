@@ -74,14 +74,20 @@ class BackupEngineTest {
 
     private val logs = mutableListOf<String>()
 
-    private fun TestScope.engine(io: FakeIo, folder: String = "app"): BackupEngine<String> = BackupEngine(
+    private fun TestScope.engine(
+        io: FakeIo,
+        folder: String = "app",
+        limits: BackupLimits = BackupLimits(),
+        onLog: (String) -> Unit = {},
+    ): BackupEngine<String> = BackupEngine(
         io = io,
         folders = BackupFolders(File(root, folder)),
         // Not backgroundScope: advanceUntilIdle() only runs foreground work.
         scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()),
         ioDispatcher = StandardTestDispatcher(testScheduler),
         now = { NOW },
-        log = { logs += it },
+        limits = limits,
+        log = { logs += it; onLog(it) },
     )
 
     private fun leftovers(folder: String = "app"): List<String> =
@@ -136,7 +142,10 @@ class BackupEngineTest {
         assertEquals(0, added.skipped)
         assertEquals(4, added.covers.size)
         assertTrue(added.covers.all { c -> c.picture == null || c.picture!!.parentFile == io.pictures })
-        assertTrue(seen.any { it is BackupState.Adding && it.done == 2 && it.total == 2 })
+        // The counter counts recipes, with or without a picture.
+        val adding = seen.filterIsInstance<BackupState.Adding>()
+        assertTrue(adding.toString(), adding.all { it.total == 4 })
+        assertEquals(adding.toString(), 4, adding.last().done)
 
         val byTitle = io.lib.recipes.associateBy { it.recipe.title }
         assertEquals(setOf("Pancakes", "Ramen", "Toast", "Lost picture"), byTitle.keys)
@@ -148,6 +157,129 @@ class BackupEngineTest {
 
         e.done()
         assertEquals(BackupState.Idle, e.state.value)
+    }
+
+    @Test fun addingCountsRecipesAlsoWithoutPictures() = runTest {
+        val io = FakeIo(FakeLibrary(), "nopic")
+        val source = FakeIo(FakeLibrary(recipes = (1L..3L).map { recipe(it, "R$it", thumbnailUrl = null) }.toMutableList()), "nopic-src")
+        val e0 = engine(source, "nopic-app")
+        e0.export("doc")
+        advanceUntilIdle()
+        io.sources["picked"] = source.documents.getValue("doc").toByteArray()
+        val e = engine(io)
+        val seen = mutableListOf<BackupState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { e.state.collect { seen += it } }
+        e.import("picked")
+        advanceUntilIdle()
+        e.confirm()
+        assertEquals(BackupState.Adding(0, 3, e.state.value.let { (it as BackupState.Adding).covers }), e.state.value)
+        advanceUntilIdle()
+        val adding = seen.filterIsInstance<BackupState.Adding>()
+        assertTrue(adding.toString(), adding.all { it.total == 3 })
+        assertEquals(3, adding.last().done)
+        assertEquals(3, (e.state.value as BackupState.Added).added)
+    }
+
+    @Test fun exportShowsPackingRightAway() = runTest {
+        val e = engine(FakeIo(myLibrary(), "now"))
+        e.export("doc")
+        assertEquals(BackupState.Packing(0, 0, emptyList()), e.state.value)
+        advanceUntilIdle()
+        assertTrue(e.state.value is BackupState.Saved)
+    }
+
+    @Test fun aSecondExportWhileOneRunsDeletesItsEmptyFile() = runTest {
+        val io = FakeIo(myLibrary(), "twice")
+        val e = engine(io)
+        e.export("doc")
+        e.export("doc2") // a second tap opened the picker again: its empty file must not stay behind
+        advanceUntilIdle()
+        assertTrue(e.state.value is BackupState.Saved)
+        assertEquals(listOf("doc2"), io.deleted)
+        assertTrue(io.documents.getValue("doc").size() > 0)
+    }
+
+    @Test fun aNewImportStartsWhileACancelledOneIsStillFinishing() = runTest {
+        val file = exported()
+        val io = FakeIo(FakeLibrary(), "dying")
+        io.sources["picked"] = file
+        io.sources["other"] = file
+        val e = engine(io)
+        var first = true
+        io.onOpenSource = {
+            if (first) { // Cancel, then "Pick another file" while the first job still hangs in openSource
+                first = false
+                e.cancel()
+                e.import("other")
+            }
+        }
+        e.import("picked")
+        advanceUntilIdle()
+        assertTrue(e.state.value.toString(), e.state.value is BackupState.Asking)
+        e.confirm()
+        advanceUntilIdle()
+        assertEquals(4, (e.state.value as BackupState.Added).added)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test fun pickAnotherFileRightWhenTheErrorShowsStartsTheImport() = runTest {
+        val file = exported()
+        val io = FakeIo(FakeLibrary(), "again")
+        io.sources["cut"] = file.copyOf(300)
+        io.sources["picked"] = file
+        lateinit var e: BackupEngine<String>
+        var first = true
+        // The job logs right after it sets Failed, while it's still finishing: "Pick another file" exactly then.
+        e = engine(io, onLog = { if (first && it.startsWith("import refused")) { first = false; e.import("picked") } })
+        e.import("cut")
+        advanceUntilIdle()
+        assertTrue(e.state.value.toString(), e.state.value is BackupState.Asking)
+        e.cancel()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test fun aNewExportStartsWhileACancelledOneIsStillFinishing() = runTest {
+        val io = FakeIo(myLibrary(), "dying-export")
+        val e = engine(io)
+        var first = true
+        io.onOpenTarget = {
+            if (first) {
+                first = false
+                e.cancel()
+                e.export("doc2")
+            }
+        }
+        e.export("doc")
+        advanceUntilIdle()
+        assertTrue(e.state.value.toString(), e.state.value is BackupState.Saved)
+        assertEquals(listOf("doc"), io.deleted)
+        assertTrue(io.documents.getValue("doc2").size() > 0)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test fun cancelRightAfterAFailedExportStillDeletesTheFile() = runTest {
+        val io = FakeIo(myLibrary(), "race")
+        io.targetError = IOException("broken pipe")
+        lateinit var e: BackupEngine<String>
+        // The job logs right after it sets Failed, while it's still running: tap Cancel exactly then.
+        e = engine(io, onLog = { if (it.startsWith("export failed")) e.cancel() })
+        e.export("doc")
+        advanceUntilIdle()
+        assertEquals(BackupState.Idle, e.state.value)
+        assertEquals(listOf("doc"), io.deleted)
+    }
+
+    @Test fun aLibraryOverTheLimitsFailsTheExportAsTooBig() = runTest {
+        val io = FakeIo(myLibrary(), "big")
+        val e = engine(io, limits = BackupLimits(recipes = 3))
+        e.export("doc")
+        advanceUntilIdle()
+        assertEquals(BackupState.Failed(BackupProblem.TOO_BIG, BackupFlow.EXPORT), e.state.value)
+        assertEquals(emptyList<String>(), leftovers())
+        e.cancel()
+        advanceUntilIdle()
+        assertEquals(listOf("doc"), io.deleted)
     }
 
     @Test fun importingTheSameFileAgainFindsNothingNew() = runTest {

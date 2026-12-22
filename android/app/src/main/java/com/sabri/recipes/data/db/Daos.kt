@@ -35,6 +35,10 @@ interface RecipeDao {
     @Query("SELECT id FROM recipes WHERE sourceUrl = :url LIMIT 1")
     suspend fun findIdBySourceUrl(url: String): Long?
 
+    /** True while there are no recipes at all (the backup's "Nothing to back up yet."). */
+    @Query("SELECT NOT EXISTS(SELECT 1 FROM recipes)")
+    fun observeIsEmpty(): Flow<Boolean>
+
     /** Every recipe with its details, newest first (for the backup export). */
     @Transaction
     @Query("SELECT * FROM recipes ORDER BY createdAt DESC")

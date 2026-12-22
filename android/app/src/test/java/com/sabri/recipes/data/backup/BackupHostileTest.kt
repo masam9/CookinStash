@@ -234,6 +234,62 @@ class BackupHostileTest {
         assertNothingLeft()
     }
 
+    @Test fun aPictureNumberSharedByTwoRecipesIsDamaged() = runTest {
+        // The reviewer's attack: 2000 recipes all naming one 10 MB picture would be copied 2000 times
+        // after the commit. The export never writes a number twice, so a file that does is damaged,
+        // and that's known before any picture is read.
+        val recipes = (1..2000).map { recipeJson(title = "R$it", sourceUrl = null, picture = 1) }
+        val bytes = zipWithBig(listOf("backup.json" to backupJson(recipes)), "pictures/1", JPEG, 10L * 1024 * 1024)
+        val input = CountingStream(ByteArrayInputStream(bytes))
+        assertEquals(DAMAGED, refused(BackupReader.check(input, aside, NOW)))
+        assertTrue("read ${input.count} of ${bytes.size}", input.count < bytes.size)
+        assertNothingLeft()
+        val two = backupJson(listOf(recipeJson(title = "A", sourceUrl = null, picture = 1), recipeJson(title = "B", sourceUrl = null, picture = 1)))
+        refusedWith(DAMAGED, zip("backup.json" to two, "pictures/1" to JPEG))
+    }
+
+    @Test fun anyEntryNameTwiceIsDamaged() = runTest {
+        refusedWith(DAMAGED, rawZip("backup.json" to goodJson, "pictures/1" to JPEG, "junk" to JPEG, "junk" to JPEG))
+        refusedWith(DAMAGED, rawZip("backup.json" to goodJson, "pictures/1" to JPEG, "dir/" to ByteArray(0), "dir/" to ByteArray(0)))
+        val long = "x".repeat(5_000)
+        refusedWith(DAMAGED, rawZip("backup.json" to goodJson, "pictures/1" to JPEG, long to JPEG, long to JPEG))
+        // Different names, long or short, are fine.
+        assertEquals(1, ok(check(rawZip("backup.json" to goodJson, "pictures/1" to JPEG, long to JPEG, "${long}y" to JPEG, "junk" to JPEG), aside)).pictures)
+    }
+
+    @Test fun oddAmountsAndLongEmojiAreFixed() = runTest {
+        val json = backupJson(
+            listOf(
+                recipeJson(
+                    title = "A", sourceUrl = null,
+                    extra = """"categories":["Soups"],"ingredients":[{"quantity":1000001,"name":"a"},{"quantity":-0.5,"name":"b"},{"quantity":1000000,"name":"c"},{"quantity":0,"name":"d"}]""",
+                ),
+            ),
+            categories = """[{"name":"Dinner","emoji":"${"🍝".repeat(9)}"},{"name":"Family","emoji":"👨‍👩‍👧‍👦"}]""",
+        )
+        val content = ok(check(zip("backup.json" to json), aside))
+        assertEquals(listOf(null, null, 1_000_000.0, 0.0), content.recipes.single().ingredients.map { it.quantity })
+        assertEquals(listOf("", "👨‍👩‍👧‍👦", ""), content.categories.map { it.emoji }) // 18 chars is too long; 11 is fine
+        assertEquals(1_000_000.0, BackupLimits.MAX_AMOUNT, 0.0)
+        assertEquals(16, BackupLimits.EMOJI)
+    }
+
+    @Test fun pictureSizesThatCanBeShown() {
+        assertNull(BackupLimits.pictureSizeProblem(1080, 1920))
+        assertNull(BackupLimits.pictureSizeProblem(8192, 2929)) // 23.99 million pixels
+        assertNull(BackupLimits.pictureSizeProblem(1, 1))
+        assertEquals("size unknown", BackupLimits.pictureSizeProblem(-1, -1))
+        assertEquals("size unknown", BackupLimits.pictureSizeProblem(0, 100))
+        assertEquals("size unknown", BackupLimits.pictureSizeProblem(100, 0))
+        assertEquals("too large", BackupLimits.pictureSizeProblem(8193, 10))
+        assertEquals("too large", BackupLimits.pictureSizeProblem(10, 8193))
+        assertEquals("too large", BackupLimits.pictureSizeProblem(30_000, 30_000))
+        assertEquals("too large", BackupLimits.pictureSizeProblem(6000, 4001)) // 24,006,000 pixels
+        assertNull(BackupLimits.pictureSizeProblem(6000, 4000)) // exactly 24 million
+        assertEquals(8192, BackupLimits.PICTURE_SIDE)
+        assertEquals(24_000_000L, BackupLimits.PICTURE_PIXELS)
+    }
+
     // --- Pictures ----------------------------------------------------------------------------------
 
     @Test fun aPictureThatIsReallyTextIsLeftOutButTheRecipeComes() = runTest {

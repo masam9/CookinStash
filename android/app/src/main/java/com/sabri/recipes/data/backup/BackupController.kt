@@ -1,6 +1,7 @@
 package com.sabri.recipes.data.backup
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -8,9 +9,10 @@ import androidx.room.withTransaction
 import com.sabri.recipes.data.PictureStore
 import com.sabri.recipes.data.db.AppDatabase
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -40,7 +42,16 @@ class BackupController(
 
             override fun pictureFile(id: Long): File? = pictures.fileFor(id)
 
-            override suspend fun putPicture(id: Long, file: File): Boolean = pictures.importFrom(id, file)
+            override suspend fun putPicture(id: Long, file: File): Boolean {
+                // Only the size, without loading the pixels: a picture too large to draw is left out.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.path, bounds) }
+                BackupLimits.pictureSizeProblem(bounds.outWidth, bounds.outHeight)?.let { problem ->
+                    Log.i(TAG, "a picture was left out: $problem")
+                    return false
+                }
+                return pictures.importFrom(id, file)
+            }
 
             // "wt": the picked file is emptied first, so nothing of an earlier try is left at its end.
             override fun openTarget(target: Uri): OutputStream =
@@ -60,8 +71,7 @@ class BackupController(
 
     override val state: StateFlow<BackupState> = engine.state
 
-    override val libraryIsEmpty: Flow<Boolean> =
-        db.recipeDao().observeRecipes(categoryId = null, query = "").map { it.isEmpty() }
+    override val libraryIsEmpty: Flow<Boolean> = db.recipeDao().observeIsEmpty()
 
     override fun suggestedFileName(): String = "CookinStash-backup-${LocalDate.now()}.zip"
 
