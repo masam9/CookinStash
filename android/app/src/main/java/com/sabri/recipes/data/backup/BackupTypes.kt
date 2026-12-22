@@ -29,8 +29,9 @@ sealed interface BackupState {
     data class Asking(val plan: BackupSummary, val covers: List<BackupCover>) : BackupState
 
     /**
-     * Import, after "Add": the recipes are already saved (one transaction); [done] of [total] pictures
-     * are being put in place. No Cancel here. [covers]: up to 5 new recipes that hop out.
+     * Import, after "Add": the recipes are already saved (one transaction); [done] of [total] new
+     * recipes have their picture put in place (or have none). No Cancel here. [covers]: up to 5 new
+     * recipes that hop out.
      */
     data class Adding(val done: Int, val total: Int, val covers: List<BackupCover>) : BackupState
 
