@@ -315,6 +315,9 @@ class BackupMotionTest {
         )
         val asking = import.filterIsInstance<BackupState.Asking>().single().plan
         assertTrue(asking.newWithPictures > 0 && asking.skipped > 0 && asking.newCategories.size == 2)
+        // Two long names, so a real "2 new categories: … and …" line wrapping onto more lines doesn't make
+        // the real card taller than the one measured.
+        assertTrue(asking.newCategories.all { it.length >= 24 })
         assertTrue(import.filterIsInstance<BackupState.Added>().all { it.skipped > 1 })
         // The longest of the error sentences.
         val importFailed = import.filterIsInstance<BackupState.Failed>().single()

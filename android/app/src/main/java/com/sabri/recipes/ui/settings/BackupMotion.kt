@@ -307,8 +307,13 @@ internal object BackupMotion {
             )
             BackupFlow.IMPORT -> listOf(
                 BackupState.Checking,
+                // Two long category names: the real names are only known at the question, and the
+                // "2 new categories: … and …" line must not wrap onto more lines than measured here.
                 BackupState.Asking(
-                    BackupSummary(newRecipes = 1234, newWithPictures = 1234, skipped = 1234, newCategories = listOf("Breakfast", "Desserts")),
+                    BackupSummary(
+                        newRecipes = 1234, newWithPictures = 1234, skipped = 1234,
+                        newCategories = listOf("Weeknight family dinners", "Sunday baking with the kids"),
+                    ),
                     emptyList(),
                 ),
                 BackupState.Adding(1233, 1234, emptyList()),
