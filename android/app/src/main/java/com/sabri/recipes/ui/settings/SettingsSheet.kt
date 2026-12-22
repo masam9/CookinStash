@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,6 +73,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -102,12 +107,30 @@ class SettingsSheetState(open: Boolean = false) {
     var isOpen by mutableStateOf(open)
         private set
 
+    /**
+     * Settings were opened from Home's "Import a backup": the Backup card shows Checking right away and
+     * the settings open already scrolled to it. Cleared once the card has it, or when the sheet closes.
+     */
+    var backupRequested by mutableStateOf(false)
+        private set
+
     fun open() {
         isOpen = true
     }
 
+    /** Opens settings at the Backup card (after Home's "Import a backup" picked a file). */
+    fun openAtBackup() {
+        backupRequested = true
+        isOpen = true
+    }
+
+    fun backupRequestHandled() {
+        backupRequested = false
+    }
+
     fun close() {
         isOpen = false
+        backupRequested = false
     }
 
     companion object {
@@ -120,6 +143,38 @@ fun rememberSettingsSheetState(): SettingsSheetState = rememberSaveable(saver = 
 
 /** The app's settings sheet, for the screens that open it. */
 val LocalSettingsSheet = staticCompositionLocalOf<SettingsSheetState?> { null }
+
+/**
+ * The settings' [scroll], and where its visible part is ([coordinates], set when it's placed): the
+ * Backup card scrolls the settings once per flow, only as far as its tallest card needs.
+ */
+@Stable
+internal class SheetViewport(val scroll: ScrollState) {
+    var coordinates: LayoutCoordinates? = null
+
+    /** The visible part's height (px). */
+    var height by mutableIntStateOf(0)
+
+    /**
+     * While 0 or more, the settings are never shorter than needed to stay scrolled this far (or as far
+     * as they are, if that's further): a shorter step of the Backup card doesn't pull the page down.
+     * -1 lets go (the card closed).
+     */
+    var hold by mutableIntStateOf(-1)
+
+    fun placed(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+        height = coordinates.size.height
+    }
+}
+
+/** The scrolled content, at least as tall as [SheetViewport.hold] needs. */
+internal fun Modifier.holdScroll(viewport: SheetViewport): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val hold = viewport.hold
+    val least = if (hold < 0) 0 else maxOf(hold, viewport.scroll.value) + viewport.height
+    layout(placeable.width, maxOf(placeable.height, least)) { placeable.place(0, 0) }
+}
 
 /** The sheet's top edge sits this far below the status bar. */
 private val SheetTopGap = 8.dp
@@ -376,14 +431,20 @@ private fun Sheet(isOpen: Boolean, offset: () -> Float, onClose: () -> Unit, onD
                     // Above the navigation bar, and above the keyboard while it's open.
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
             ) {
+                val scroll = rememberScrollState()
+                val viewport = remember(scroll) { SheetViewport(scroll) }
                 SettingsContent(
                     onDone = onClose,
                     snackbar = snackbar,
                     arriving = Motion.extras(reduce),
+                    viewport = viewport,
                     modifier = Modifier
                         .fillMaxSize()
+                        // The visible part, for the Backup card's scroll.
+                        .onPlaced(viewport::placed)
                         .nestedScroll(scrolling)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scroll)
+                        .holdScroll(viewport)
                         .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
                 )
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

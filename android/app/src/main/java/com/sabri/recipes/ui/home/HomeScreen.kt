@@ -2,6 +2,8 @@ package com.sabri.recipes.ui.home
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -140,6 +142,7 @@ import com.sabri.recipes.ui.components.CookTextButton
 import com.sabri.recipes.ui.components.MainButton
 import com.sabri.recipes.ui.components.NoticeCard
 import com.sabri.recipes.ui.components.RecipePicture
+import com.sabri.recipes.ui.components.SecondaryButton
 import com.sabri.recipes.ui.components.crossfadeSource
 import com.sabri.recipes.ui.components.dropIn
 import com.sabri.recipes.ui.components.popIn
@@ -148,6 +151,7 @@ import com.sabri.recipes.ui.components.rememberListCrossfade
 import com.sabri.recipes.ui.components.rememberPress
 import com.sabri.recipes.ui.components.riseIn
 import com.sabri.recipes.ui.components.squish
+import com.sabri.recipes.ui.settings.BackupTexts
 import com.sabri.recipes.ui.settings.LocalSettingsSheet
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
@@ -1086,9 +1090,21 @@ private fun RecipeCard(
 
 private fun lerpInt(from: Int, to: Int, t: Float): Int = (from + (to - from) * t).roundToInt()
 
-/** Empty library: the icon circle pops in, the text and the button rise in after it. */
+/**
+ * Empty library: the icon circle pops in, the text and the buttons rise in after it. "Import a backup"
+ * opens the file picker right here; once a file is picked, the import starts and settings open at the
+ * Backup card. Cancelling the picker does nothing.
+ */
 @Composable
 private fun EmptyLibrary(onAdd: () -> Unit, cards: HomeCardsState?) {
+    val backup = appContainer().backup
+    val settingsSheet = LocalSettingsSheet.current
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            backup.import(uri)
+            settingsSheet?.openAtBackup()
+        }
+    }
     Column(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 72.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1121,6 +1137,13 @@ private fun EmptyLibrary(onAdd: () -> Unit, cards: HomeCardsState?) {
                 .riseIn(Motion.Short + 2 * Motion.StaggerMillis)
                 // With no + yet, the Add card grows out of this button.
                 .reportTo(cards, HomeCardsState.Part.ADD_FROM),
+        )
+        SecondaryButton(
+            BackupTexts.ImportBackup,
+            // Any file: picking a photo or another zip shows the error in the card.
+            onClick = { runCatching { importPicker.launch(arrayOf("*/*")) } },
+            icon = R.drawable.ic_import,
+            modifier = Modifier.riseIn(Motion.Short + 3 * Motion.StaggerMillis),
         )
     }
 }

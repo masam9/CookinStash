@@ -371,4 +371,33 @@ class MotionTest {
         assertFalse(RecipeOpening.cardPictureHidden(travelling = false, opened = true, closing = true, landing = 0f))
         assertFalse(RecipeOpening.cardPictureHidden(travelling = false, opened = true, closing = false, landing = 0f))
     }
+
+    // ── The backup card's recipe tin ────────────────────────────────────────
+
+    @Test
+    fun aRecipeGoesSidewaysBeforeItFallsIntoTheTin() {
+        // It starts falling only when it's mostly over the opening…
+        assertTrue(Motion.TinDropDelay < Motion.TinOver)
+        assertTrue(Motion.Enter.transform(Motion.TinDropDelay.toFloat() / Motion.TinOver) > 0.8f)
+        // …slowly at first, fast at the end, and it's in within 400 ms.
+        assertTrue(Motion.Fall.transform(0.3f) < 0.1f)
+        assertTrue(Motion.TinDropDelay + Motion.TinDrop <= 400)
+    }
+
+    @Test
+    fun theLidsInsideRisesWithASmallSpring() {
+        val most = (0..100).maxOf { Motion.TinSpring.transform(it / 100f) }
+        assertTrue("$most", most > 1f && most < 1.05f)
+        assertEquals(1f, Motion.TinSpring.transform(1f), 0.001f)
+        assertTrue(Motion.TinLidOpen < Motion.TinLidInside)
+    }
+
+    @Test
+    fun theBackupCardsMovesStayShort() {
+        assertTrue(Motion.TinGive <= Motion.Medium)
+        assertTrue(Motion.TinOutSideDelay < Motion.Fade)
+        assertTrue(Motion.TinPeekStart + 2 * Motion.TinPeekStep <= Motion.Medium + Motion.Fade)
+        assertEquals(12, Motion.BackupTextRiseDp)
+        assertTrue(Motion.TinWobblePause > 0)
+    }
 }

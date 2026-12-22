@@ -55,14 +55,20 @@ private val SUGGESTED_MODELS = listOf(
 )
 
 /**
- * What's in the settings sheet ([SettingsSheetHost]): appearance, Gemini and the video reader.
- * [modifier] makes it scroll. Messages show in [snackbar]. Save keeps the Gemini fields and closes the
- * sheet ([onDone]). While [arriving], the sections rise in one after another and the color circles pop
- * in ([sheetRise], [sheetPop]).
+ * What's in the settings sheet ([SettingsSheetHost]): appearance, Gemini, backup and the video reader.
+ * [modifier] makes it scroll; [viewport] is that scroll, for the Backup card. Messages show in
+ * [snackbar]. Save keeps the Gemini fields and closes the sheet ([onDone]). While [arriving], the
+ * sections rise in one after another and the color circles pop in ([sheetRise], [sheetPop]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsContent(onDone: () -> Unit, snackbar: SnackbarHostState, arriving: Boolean, modifier: Modifier = Modifier) {
+internal fun SettingsContent(
+    onDone: () -> Unit,
+    snackbar: SnackbarHostState,
+    arriving: Boolean,
+    modifier: Modifier = Modifier,
+    viewport: SheetViewport? = null,
+) {
     val settings = appContainer().settings
     val ytDlp = appContainer().ytDlp
     val scope = rememberCoroutineScope()
@@ -202,8 +208,20 @@ fun SettingsContent(onDone: () -> Unit, snackbar: SnackbarHostState, arriving: B
             )
         }
 
-        // ── yt-dlp (reads the posts) ───────────────────────────
+        // ── Backup (export and import, the card grows out of the button) ──
         Section(arriving, 6) {
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            SectionHeading(BackupTexts.Heading)
+            Text(
+                BackupTexts.Intro,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BackupSection(viewport)
+        }
+
+        // ── yt-dlp (reads the posts) ───────────────────────────
+        Section(arriving, 7) {
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
             SectionHeading("Video reader")
             Text(

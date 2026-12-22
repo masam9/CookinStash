@@ -163,6 +163,56 @@ object Motion {
     /** The glass pulling back up when the row scrolls on with the list, with the [Exit] easing. */
     const val PinCurtainOut = 250
 
+    // The backup card in settings (BackupSection in ui/settings) and the recipe tin in it (RecipeTin in
+    // ui/components). The card grows out of its button with [Resize] and folds back with [Screen]; its
+    // texts fade through: the old one is gone after [Fade], then the new one rises [BackupTextRiseDp]
+    // over [SheetRise] while it fades in over [Dialog]. Positions are in BackupMotion.
+
+    /** How far a new text in the backup card rises while it fades in, in dp. */
+    const val BackupTextRiseDp = 12
+
+    /** Opening the tin: the shut lid tips away, with the [Exit] easing… */
+    const val TinLidOpen = 170
+
+    /** …and then its inside rises behind the recipes, with [TinSpring]. Shutting, the lid comes down with [pop]. */
+    const val TinLidInside = 340
+
+    /** A small spring in a fixed time: overshoots a little, then settles. The lid's inside rising. */
+    val TinSpring = CubicBezierEasing(0.22f, 1.28f, 0.42f, 1f)
+
+    /** A recipe going into the tin: first sideways over the opening, with the [Enter] easing… */
+    const val TinOver = 260
+
+    /** …and down into it, starting this long after it set off… */
+    const val TinDropDelay = 150
+
+    /** …taking this long, with [Fall]. (Straight down from the start, it would slide behind the tin.) */
+    const val TinDrop = 230
+
+    /** Falling: slow at first, fast at the end. */
+    val Fall = CubicBezierEasing(0.5f, 0f, 0.9f, 0.6f)
+
+    /** The tin giving a little (3 to 5 %) when a recipe lands in it. */
+    const val TinGive = 220
+
+    /** A recipe coming out of the tin goes up first, and this much later to the side (both with [sheet]). */
+    const val TinOutSideDelay = 60
+
+    /** Asking first: the recipes peek out of the open tin ([sheet]), the first this long after the lid starts opening… */
+    const val TinPeekStart = 180
+
+    /** …and each next one this much later. */
+    const val TinPeekStep = 50
+
+    /** One wobble of the shut tin while the file is checked, a few gentle swings (a loop, like [Wobble])… */
+    const val TinWobble = 1300
+
+    /** …and the pause before the next one. */
+    const val TinWobblePause = 600
+
+    /** How high the tin hops when the backup is saved: the egg's hop ([Short] up with [Exit], down with [pop]). */
+    const val TinHopDp = 12
+
     /** Items arriving one after another: this much later per item… */
     const val StaggerMillis = 25
 
