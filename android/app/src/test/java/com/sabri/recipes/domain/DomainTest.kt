@@ -327,4 +327,72 @@ class UrlParserTest {
         assertEquals("instagram", UrlParser.platformOf("https://instagram.com/p/x"))
         assertEquals("other", UrlParser.platformOf("https://example.com"))
     }
+
+    @Test fun platformKnowsTheRealHostsAndTheirSubdomains() {
+        val real = mapOf(
+            "https://youtube.com/watch?v=a" to "youtube",
+            "https://www.youtube.com/watch?v=a" to "youtube",
+            "https://m.youtube.com/watch?v=a" to "youtube",
+            "https://music.youtube.com/watch?v=a" to "youtube",
+            "https://youtu.be/a" to "youtube",
+            "http://youtu.be/a" to "youtube",
+            "https://tiktok.com/@a/video/1" to "tiktok",
+            "https://www.tiktok.com/@a/video/1" to "tiktok",
+            "https://vm.tiktok.com/ZMhAbCdEf/" to "tiktok",
+            "https://m.tiktok.com/v/1.html" to "tiktok",
+            "https://instagram.com/p/x" to "instagram",
+            "https://www.instagram.com/reel/C9xYz12AbCd/?igsh=MTc4MmM1YmI2Ng==" to "instagram",
+            "HTTPS://WWW.YOUTUBE.COM/watch?v=a" to "youtube",
+            "https://www.youtube.com:443/watch?v=a" to "youtube",
+            "https://www.youtube.com./watch?v=a" to "youtube",
+            "https://www.youtube.com" to "youtube",
+            "https://www.youtube.com?v=a" to "youtube",
+            "https://www.youtube.com#x" to "youtube",
+            "https://user@www.youtube.com/watch?v=a" to "youtube",
+        )
+        for ((url, platform) in real) assertEquals(url, platform, UrlParser.platformOf(url))
+    }
+
+    @Test fun platformRefusesLookAlikes() {
+        val fakes = listOf(
+            "https://youtube.com.evil.tld/watch?v=a",
+            "https://notyoutube.com/watch?v=a",
+            "https://evil.tld/youtube.com",
+            "https://evil.tld/?u=https://www.youtube.com/",
+            "https://youtube.com@evil.tld/watch",
+            "https://www.youtube.com:443@evil.tld/",
+            "https://evil.tld\\@www.youtube.com/",
+            "https://evil.tld\\.youtube.com/",
+            "https://faketiktok.com/@a/video/1",
+            "https://tiktok.com.evil.tld/@a",
+            "https://instagram.com-evil.tld/p/x",
+            "https://myinstagram.com/p/x",
+            "https://youtu.be.evil.tld/a",
+            "https://evil.tld#www.youtube.com",
+            "https://www.you%74ube.com/watch",
+            "https://www.youtube.com:abc/watch",
+            "https://[::1]/youtube.com",
+            "https:///www.youtube.com/watch",
+            "https://",
+            "youtube.com/watch?v=a",
+            "www.youtube.com",
+            "not a link at all youtube.com",
+            "ftp://www.youtube.com/x",
+            "javascript://www.youtube.com/%0aalert(1)",
+            "file://www.youtube.com/etc/passwd",
+            "content://www.youtube.com/x",
+            "",
+        )
+        for (url in fakes) assertEquals(url, "other", UrlParser.platformOf(url))
+        assertNull(UrlParser.platformOf(null))
+    }
+
+    @Test fun platformWorksForRealLinksWithOddCharacters() {
+        // java.net.URI refuses some of these (|, spaces, unicode, a bare %).
+        assertEquals("tiktok", UrlParser.platformOf("https://www.tiktok.com/@küche_mit_öma/video/7312345678901234567?lang=de|x"))
+        assertEquals("instagram", UrlParser.platformOf("https://www.instagram.com/reel/C9x%Yz/?utm_source=ig_web_copy_link&igsh=a b"))
+        assertEquals("youtube", UrlParser.platformOf("https://www.youtube.com/@Gordon Ramsay/shorts?x=^{}"))
+        assertEquals("tiktok", UrlParser.platformOf("https://vm.tiktok.com/ZMh-Ab_Cd/#🍝"))
+        assertEquals("tiktok", UrlParser.platformOf("  https://vm.tiktok.com/ZMhAbCdEf/  "))
+    }
 }
