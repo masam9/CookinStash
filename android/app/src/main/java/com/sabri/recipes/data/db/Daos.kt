@@ -35,6 +35,23 @@ interface RecipeDao {
     @Query("SELECT id FROM recipes WHERE sourceUrl = :url LIMIT 1")
     suspend fun findIdBySourceUrl(url: String): Long?
 
+    /** True while there are no recipes at all (the backup's "Nothing to back up yet."). */
+    @Query("SELECT NOT EXISTS(SELECT 1 FROM recipes)")
+    fun observeIsEmpty(): Flow<Boolean>
+
+    /** Every recipe with its details, newest first (for the backup export). */
+    @Transaction
+    @Query("SELECT * FROM recipes ORDER BY createdAt DESC")
+    suspend fun getAll(): List<RecipeWithDetails>
+
+    /** Each recipe's id, title and link (for the backup import's "already have it"). */
+    @Query("SELECT id, title, sourceUrl FROM recipes")
+    suspend fun recipeKeys(): List<RecipeKey>
+
+    /** Every ingredient name, by recipe and in order (for the backup import's "already have it"). */
+    @Query("SELECT recipeId, name FROM ingredients ORDER BY recipeId, position")
+    suspend fun ingredientNames(): List<IngredientName>
+
     /** Where each recipe's picture can come from (for the picture sync). Read only. */
     @Query("SELECT id, thumbnailUrl, sourceUrl FROM recipes")
     suspend fun pictureSources(): List<PictureSource>
@@ -86,6 +103,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY sortOrder, name")
     fun observeAll(): Flow<List<CategoryEntity>>
 
+    @Query("SELECT * FROM categories ORDER BY sortOrder, name")
+    suspend fun getAll(): List<CategoryEntity>
+
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM categories")
     suspend fun nextSortOrder(): Int
 
@@ -104,3 +124,9 @@ interface CategoryDao {
 
 /** A recipe's id and the links its picture can come from. Not a table, just the result of [RecipeDao.pictureSources]. */
 data class PictureSource(val id: Long, val thumbnailUrl: String?, val sourceUrl: String?)
+
+/** A recipe's id, title and link. Not a table, just the result of [RecipeDao.recipeKeys]. */
+data class RecipeKey(val id: Long, val title: String, val sourceUrl: String?)
+
+/** One ingredient's recipe and name. Not a table, just the result of [RecipeDao.ingredientNames]. */
+data class IngredientName(val recipeId: Long, val name: String)

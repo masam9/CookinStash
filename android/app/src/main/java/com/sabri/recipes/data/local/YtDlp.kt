@@ -94,13 +94,24 @@ class YtDlp(private val context: Context) : PostReader {
         }
     }
 
-    override suspend fun info(url: String): SourceContent = shared {
+    override suspend fun info(url: String): SourceContent = readInfo(url, generic = true)
+
+    /**
+     * Like [info], for the picture sync, which runs by itself with links that may come from a backup
+     * file: only with the site's own extractor, never yt-dlp's generic one. So a link, or a redirect
+     * page on a real host (`l.instagram.com/?u=…`), can't send yt-dlp to another server.
+     */
+    suspend fun infoWithoutGeneric(url: String): SourceContent = readInfo(url, generic = false)
+
+    private suspend fun readInfo(url: String, generic: Boolean): SourceContent = shared {
         val request = YoutubeDLRequest(url)
             .addOption("--dump-json")
             .addOption("--no-playlist")
             .addOption("--playlist-items", "1") // a playlist link: first entry only
             .addOption("--socket-timeout", "20")
             .addOption("--no-warnings")
+        // yt-dlp's README: "--ies default,-generic" uses every extractor but the generic one.
+        if (!generic) request.addOption("--use-extractors", "default,-generic")
         val out = exec(request, "Couldn't read that post")
         val line = out.lineSequence().firstOrNull { it.trimStart().startsWith("{") }
             ?: throw ExtractException("fetch_failed", "Couldn't read that post.")

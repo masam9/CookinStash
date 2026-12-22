@@ -8,6 +8,7 @@ import com.sabri.recipes.data.LocalExtractor
 import com.sabri.recipes.data.PictureStore
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.Settings
+import com.sabri.recipes.data.backup.BackupController
 import com.sabri.recipes.data.db.AppDatabase
 import com.sabri.recipes.data.local.YtDlp
 import com.sabri.recipes.data.remote.GeminiClient
@@ -42,6 +43,8 @@ class RecipeApp : Application() {
     /** Recipe pictures kept on the phone, one file per recipe (see PictureStore). */
     val pictures by lazy { PictureStore(File(filesDir, "pictures"), PictureStore.httpClient()) }
     val repository by lazy { RecipeRepository(database, extractor, pictures, CheckedIngredients(this)) }
+    /** Export and import of the backup file (see BackupController). */
+    val backup by lazy { BackupController(this, database, pictures, appScope) }
 
     @Volatile private var startedActivities = 0
 
@@ -66,6 +69,8 @@ class RecipeApp : Application() {
             runCatching { ytDlp.init() }
             ytDlp.autoUpdateIfDue()
         }
+        // An export or import that was cut off (the app was killed) may have left files behind.
+        appScope.launch { runCatching { backup.clearLeftovers() } }
         // Fetch the pictures of recipes that don't have one on the phone yet (needs internet, runs once).
         appScope.launch { runCatching { PictureSyncWorker.enqueue(this@RecipeApp) } }
     }

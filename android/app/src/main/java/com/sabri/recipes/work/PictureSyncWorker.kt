@@ -15,6 +15,7 @@ import com.sabri.recipes.RecipeApp
 import com.sabri.recipes.data.PictureAttempts
 import com.sabri.recipes.data.PictureStore
 import com.sabri.recipes.data.db.PictureSource
+import com.sabri.recipes.domain.UrlParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -36,7 +37,7 @@ class PictureSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
                 store = app.pictures,
                 attempts = PictureAttempts(File(app.noBackupFilesDir, "picture_attempts.json")),
                 fromCache = { id, url -> copyFromImageCache(app, id, url) },
-                freshLink = { sourceUrl -> app.ytDlp.info(sourceUrl).thumbnail },
+                freshLink = { sourceUrl -> app.ytDlp.infoWithoutGeneric(sourceUrl).thumbnail },
             )
             sync.run(recipes) { isStopped }
             Result.success()
@@ -76,7 +77,10 @@ class PictureSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
  * 2. The saved link.
  * 3. A fresh link from the post ([freshLink], yt-dlp reading the post only): at most [maxLookups] per
  *    run, [lookupGapMs] apart, so Instagram doesn't rate-limit the user. The new link is never saved.
- * Recipes without a link and without a post (typed in by hand) are skipped.
+ *    Only for posts on YouTube, TikTok and Instagram ([UrlParser.platformOf]): links can come from an
+ *    imported backup file, and yt-dlp must never be sent to a server a file chose.
+ * Recipes with nothing to try (typed in by hand, or a post on another site without a picture link) are
+ * skipped.
  */
 class PictureSync(
     private val store: PictureStore,
@@ -100,11 +104,11 @@ class PictureSync(
         for (recipe in recipes) {
             if (isStopped()) break
             if (store.fileFor(recipe.id) != null) continue
-            if (recipe.thumbnailUrl == null && recipe.sourceUrl == null) continue
+            val link = recipe.thumbnailUrl?.takeIf { PictureStore.isWebLink(it) }
+            val post = recipe.sourceUrl?.takeIf { UrlParser.platformOf(it) in LOOKUP_PLATFORMS }
+            if (link == null && post == null) continue
             if (!attempts.shouldTry(recipe.id)) continue
 
-            val link = recipe.thumbnailUrl?.takeIf { PictureStore.isWebLink(it) }
-            val post = recipe.sourceUrl
             var got = link != null && quietly { fromCache(recipe.id, link) }
             if (!got && link != null) got = store.download(recipe.id, link)
             var triedAll = true
@@ -139,5 +143,8 @@ class PictureSync(
 
     private companion object {
         const val TAG = "PictureSync"
+
+        /** The only sites whose posts yt-dlp reads for a fresh picture link. */
+        val LOOKUP_PLATFORMS = setOf("youtube", "tiktok", "instagram")
     }
 }

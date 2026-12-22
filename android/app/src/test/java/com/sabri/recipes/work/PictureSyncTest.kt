@@ -82,6 +82,30 @@ class PictureSyncTest {
         assertEquals(0, lookups)
     }
 
+    @Test fun readsOnlyPostsOnYouTubeTikTokAndInstagram() = runTest {
+        // An imported backup brings links from the file: yt-dlp only ever gets the three real sites.
+        val lookedUp = mutableListOf<String>()
+        val sync = PictureSync(store, attempts, fromCache = { _, _ -> false }, freshLink = { lookedUp += it; null })
+        val posts = listOf(
+            "https://www.youtube.com/watch?v=1", "https://vm.tiktok.com/2/", "https://www.instagram.com/p/3/",
+            "https://example.com/recipe", "https://youtube.com.evil.tld/watch?v=5", "https://youtube.com@evil.tld/6",
+            "https://notinstagram.com/p/7", "file:///data/data/com.sabri.recipes/files/8", "javascript:alert(9)",
+        )
+        val outcome = sync.run(posts.mapIndexed { i, post -> PictureSource(i + 1L, null, post) }) { false }
+        assertEquals(posts.take(3), lookedUp)
+        assertEquals(PictureSync.Outcome(saved = 0, failed = 3, lookups = 3), outcome)
+        assertTrue(attempts.shouldTry(4)) // nothing to try for the others, so they don't count as failed
+    }
+
+    @Test fun stillDownloadsTheSavedPictureLinkOfAnOtherLink() = runTest {
+        server.enqueue(picture())
+        var lookups = 0
+        val sync = PictureSync(store, attempts, fromCache = { _, _ -> false }, freshLink = { lookups++; null })
+        val outcome = sync.run(listOf(PictureSource(1, server.url("/one.jpg").toString(), "https://example.com/recipe"))) { false }
+        assertEquals(PictureSync.Outcome(saved = 1, failed = 0, lookups = 0), outcome)
+        assertEquals(0, lookups)
+    }
+
     @Test fun stopsWhenTheWorkerIsStopped() = runTest {
         var lookups = 0
         val sync = PictureSync(store, attempts, fromCache = { _, _ -> false }, freshLink = { lookups++; null })

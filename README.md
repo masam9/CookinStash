@@ -77,6 +77,10 @@ has to send things to other companies. Here is everything that leaves your phone
 - To read a recipe, the app only sends that one post. Never your other recipes or anything else from your phone.
 - Your key is stored encrypted on your phone and is only sent to Google.
 
+**Backup**
+
+- **Settings → Backup → Export recipes** saves your recipes, categories and pictures in one `.zip` file, at a place you pick, for example before you switch phones. *Import recipes* adds them again, and only the ones you don't have yet. Your Gemini key and your other settings are never in the file. The file has no password: anyone who gets it can read your recipes.
+
 ## Good to know
 
 - **Instagram and TikTok sometimes block the app.** Then tap *Paste text* and paste the caption yourself.
