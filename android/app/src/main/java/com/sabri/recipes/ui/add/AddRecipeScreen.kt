@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -105,11 +107,23 @@ import kotlinx.coroutines.launch
 
 sealed interface AddState {
     data object Idle : AddState
-    /** [stage] is null for pasted text, which has no steps to show. */
-    data class Working(val stage: ImportStage?) : AddState
+    /**
+     * [stage] is null for pasted text, which has no steps to show. [slow] is true once the first stage
+     * has been running for more than [SLOW_AFTER_MS]; it ends with that stage.
+     */
+    data class Working(val stage: ImportStage?, val slow: Boolean = false) : AddState {
+        /** The worker reported [next]. It can report the same stage again; then nothing changes. */
+        fun reached(next: ImportStage) = if (next == stage) this else Working(next)
+
+        /** [SLOW_AFTER_MS] have passed since the start. */
+        fun afterAMinute() = if (stage == ImportStage.READING) copy(slow = true) else this
+    }
     data class Done(val recipeId: Long) : AddState
     data class Failed(val code: String, val message: String, val detail: String? = null) : AddState
 }
+
+/** When reading the post and getting the video takes longer than this, the waiting screen says so. */
+internal const val SLOW_AFTER_MS = 60_000L
 
 class AddViewModel(private val app: RecipeApp) : ViewModel() {
     private val repo: RecipeRepository = app.repository
@@ -122,9 +136,17 @@ class AddViewModel(private val app: RecipeApp) : ViewModel() {
      */
     fun importLink(text: String) = launchImport(AddState.Working(ImportStage.READING)) {
         repo.existingFor(text) ?: run {
-            val run = ExtractWork.enqueue(app, text)
-            val info = ExtractWork.awaitResult(app, run) { stage ->
-                if (state.value is AddState.Working) state.value = AddState.Working(stage)
+            val slow = viewModelScope.launch {
+                delay(SLOW_AFTER_MS)
+                (state.value as? AddState.Working)?.let { state.value = it.afterAMinute() }
+            }
+            val info = try {
+                val run = ExtractWork.enqueue(app, text)
+                ExtractWork.awaitResult(app, run) { stage ->
+                    (state.value as? AddState.Working)?.let { state.value = it.reached(stage) }
+                }
+            } finally {
+                slow.cancel()
             }
             val id = info.outputData.getLong(ExtractWorker.KEY_RECIPE_ID, 0L)
             if (info.state == WorkInfo.State.SUCCEEDED && id > 0) {
@@ -296,7 +318,7 @@ private fun AddRecipeContent(
             if (showWaiting) {
                 val saved = state is AddState.Done
                 val stage = lastWorking[0]?.stage
-                if (stage == null) WorkingOnText(saved) else WorkingOnLink(link, stage, saved)
+                if (stage == null) WorkingOnText(saved) else WorkingOnLink(link, stage, saved, slow = lastWorking[0]?.slow == true)
                 return@Column
             }
             val failure = state as? AddState.Failed
@@ -407,7 +429,7 @@ private fun AddRecipeContent(
 
 /** Link import: headline, the link, the three steps, and that the app may be left. */
 @Composable
-private fun WorkingOnLink(sharedText: String, stage: ImportStage, saved: Boolean) {
+private fun WorkingOnLink(sharedText: String, stage: ImportStage, saved: Boolean, slow: Boolean) {
     val url = UrlParser.findUrl(sharedText)
     Column(
         Modifier.fillMaxWidth().padding(top = 20.dp),
@@ -426,19 +448,22 @@ private fun WorkingOnLink(sharedText: String, stage: ImportStage, saved: Boolean
             )
         }
     }
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            fun status(of: ImportStage) = if (saved) ImportStage.Status.DONE else of.statusWhile(stage)
-            StageRow("Got the video", status(ImportStage.READING))
-            StageRow("Gemini is watching it", status(ImportStage.GEMINI))
-            StageRow("Writing down ingredients and steps", status(ImportStage.SAVING))
+    Column {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                fun status(of: ImportStage) = if (saved) ImportStage.Status.DONE else of.statusWhile(stage)
+                StageRow("Got the video", status(ImportStage.READING))
+                StageRow("Gemini is watching it", status(ImportStage.GEMINI))
+                StageRow("Writing down ingredients and steps", status(ImportStage.SAVING))
+            }
         }
+        SlowLine(slow && !saved)
+        NoticeCard("You can leave the app. You get a notification when the recipe is ready.", icon = R.drawable.ic_bell)
     }
-    NoticeCard("You can leave the app. You get a notification when the recipe is ready.", icon = R.drawable.ic_bell)
     Text(
         "This can take up to a minute.",
         Modifier.fillMaxWidth(),
@@ -446,6 +471,36 @@ private fun WorkingOnLink(sharedText: String, stage: ImportStage, saved: Boolean
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
+}
+
+/**
+ * The gap under the steps, with one more line in it when the first step takes long. The line fades in
+ * while the rest moves down for it, and fades out while the gap closes: the same calm way as the error
+ * card. The live region is on the gap, which is always there, so TalkBack reads the line once when it
+ * appears; while it leaves, the text has no semantics anymore, so it isn't read again.
+ */
+@Composable
+private fun SlowLine(shown: Boolean) {
+    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+        Spacer(Modifier.height(16.dp))
+        AnimatedVisibility(
+            visible = shown,
+            enter = expandVertically(Motion.tween(Motion.Medium, Motion.Standard), expandFrom = Alignment.Top) +
+                fadeIn(Motion.tween(Motion.Medium)),
+            exit = fadeOut(Motion.tween(Motion.Short)) +
+                shrinkVertically(Motion.tween(Motion.Medium, Motion.Standard), shrinkTowards = Alignment.Top),
+            label = "slow",
+        ) {
+            Text(
+                "This is taking longer than usual. Slow internet can be the reason.",
+                Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                    .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }
 
 /**

@@ -106,6 +106,7 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Segmented controls (Ingredients/Steps, Mode) | Creative | The thumb stretches while it slides. Ingredients/Steps content switches with `ContentSwitch`, the steps arrive staggered. |
 | Numbers changing (servings, amounts) | Creative | Roll like a counter: up when the number grows, down when it shrinks, rows staggered. |
 | Waiting (link import) | Creative | The fried egg from the app icon wobbles; the yolk and white grow with each real stage; each stage mark pops. |
+| "Taking longer than usual" while waiting | **Smooth** | Like an error card, without the slide: the line fades in while the content below moves down, and fades out while the gap closes. |
 | Waiting (pasted text, other short waits) | Creative | The egg wobbles without growing, instead of a spinner. |
 | Recipe ready after the wait | Creative | The last stage mark pops, the egg does a small hop, then the recipe opens. |
 | Empty states | Creative | The icon circle pops in, the text and the buttons rise in after it, one after another (`Stagger`). |

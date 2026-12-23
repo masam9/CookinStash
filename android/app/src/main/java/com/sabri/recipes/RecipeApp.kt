@@ -3,6 +3,7 @@ package com.sabri.recipes
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.util.Log
 import com.sabri.recipes.data.CheckedIngredients
 import com.sabri.recipes.data.LocalExtractor
 import com.sabri.recipes.data.PictureStore
@@ -10,8 +11,11 @@ import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.backup.BackupController
 import com.sabri.recipes.data.db.AppDatabase
+import com.sabri.recipes.data.deleteImportLeftovers
 import com.sabri.recipes.data.local.YtDlp
 import com.sabri.recipes.data.remote.GeminiClient
+import com.sabri.recipes.data.remote.UploadCleanup
+import com.sabri.recipes.data.remote.UploadNote
 import com.sabri.recipes.work.Notifications
 import com.sabri.recipes.work.PictureSyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +32,8 @@ class RecipeApp : Application() {
     val settings by lazy { Settings(this) }
     val database by lazy { AppDatabase.build(this) }
     val ytDlp by lazy { YtDlp(this) }
+    /** When the last big video upload to Google started (see UploadCleanup). */
+    private val uploadNote by lazy { UploadNote.on(this) }
     val gemini by lazy {
         GeminiClient(
             apiKey = { settings.geminiApiKey },
@@ -37,6 +43,7 @@ class RecipeApp : Application() {
                 settings.geminiModel = new
                 settings.setModelSwitchNotice("Gemini $old was retired, so CookinStash switched to $new.")
             },
+            onUploadStarting = { uploadNote.started(System.currentTimeMillis()) },
         )
     }
     val extractor by lazy { LocalExtractor(ytDlp, gemini, cacheDir) }
@@ -71,6 +78,25 @@ class RecipeApp : Application() {
         }
         // An export or import that was cut off (the app was killed) may have left files behind.
         appScope.launch { runCatching { backup.clearLeftovers() } }
+        // The same for the videos of imports that were cut off.
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val deleted = deleteImportLeftovers(cacheDir)
+                if (deleted > 0) Log.i("Extract", "deleted $deleted leftover import folders")
+            }
+        }
+        // And for a video that an interrupted import left at Google. Usually there was no upload, and
+        // then this sends nothing.
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                UploadCleanup(
+                    note = uploadNote,
+                    hasKey = { settings.geminiApiKey.isNotBlank() },
+                    files = { gemini },
+                    log = { Log.i("Gemini", it) },
+                ).run()
+            }
+        }
         // Fetch the pictures of recipes that don't have one on the phone yet (needs internet, runs once).
         appScope.launch { runCatching { PictureSyncWorker.enqueue(this@RecipeApp) } }
     }
