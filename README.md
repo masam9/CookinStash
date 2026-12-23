@@ -89,6 +89,7 @@ has to send things to other companies. Here is everything that leaves your phone
 - **The AI can make mistakes.** Check the amounts before you cook. If the AI wasn't sure about something, the recipe shows a note.
 - **The free key has a limit** on how many recipes you can read in a short time. If you hit it, wait a bit and try again.
 - **It uses mobile data** for TikTok and Instagram videos: it starts downloading a small copy (at most 80 MB) right away, in case it has to watch the video, and deletes it right after.
+- **On very slow internet,** a TikTok or Instagram video can take several minutes.
 
 ## Questions
 

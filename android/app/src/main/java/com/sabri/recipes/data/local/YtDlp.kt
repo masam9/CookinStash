@@ -9,7 +9,10 @@ import com.sabri.recipes.domain.UrlParser
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -135,14 +138,41 @@ class YtDlp(private val context: Context) : PostReader {
             // No ffmpeg in the app, so never merge: only formats that already contain video + audio.
             .addOption("-f", "best[height<=480][ext=mp4]/best[height<=720][ext=mp4]/best[ext=mp4]/best")
             .addOption("--max-filesize", "${MAX_VIDEO_MB}M")
+            // Skips live videos. A post that doesn't say whether it's live still passes (yt-dlp's README).
+            .addOption("--match-filters", "!is_live")
             .addOption("--no-playlist")
             .addOption("--socket-timeout", "20")
             .addOption("--no-warnings")
             .addOption("--no-mtime")
             .addOption("-o", File(dir, "video.%(ext)s").absolutePath)
-        exec(request, "Couldn't download the video")
+        // In here, so that waiting for a yt-dlp update above doesn't count as a stuck download.
+        guardDownload(
+            maxBytes = MAX_VIDEO_MB * 1024L * 1024,
+            folderSize = { withContext(Dispatchers.IO) { folderSize(dir) } },
+            // Doesn't jump when the phone's clock is changed, and stands still while the phone sleeps.
+            now = { System.nanoTime() / 1_000_000 },
+            wait = { delay(it) },
+            log = { Log.w(TAG, it) },
+        ) {
+            try {
+                exec(request, "Couldn't download the video")
+            } catch (e: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) { awaitEnd(dir) }
+                throw e
+            }
+        }
         dir.listFiles()?.firstOrNull { it.isFile && !it.name.endsWith(".part") && it.length() > 0 }
-            ?: throw ExtractException("fetch_failed", "Couldn't download the video (too large or unavailable).")
+            ?: throw ExtractException("fetch_failed", "Couldn't download the video (too large, live or unavailable).")
+    }
+
+    /** Waits until the cancelled yt-dlp that writes into [dir] has really ended. */
+    private suspend fun awaitEnd(dir: File) {
+        val ended = awaitProcessEnd(
+            find = { processesWith(dir.absolutePath + "/") },
+            kill = { android.os.Process.killProcess(it) },
+            wait = { delay(it) },
+        )
+        if (!ended) Log.w(TAG, "yt-dlp is still running after it was stopped")
     }
 
     override suspend fun update(): Boolean = exclusive {

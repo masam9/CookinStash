@@ -1,14 +1,21 @@
 package com.sabri.recipes.data
 
 import com.sabri.recipes.data.local.PostReader
+import com.sabri.recipes.data.local.folderSize
+import com.sabri.recipes.data.local.guardDownload
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.IngredientDto
 import com.sabri.recipes.data.model.SourceContent
 import com.sabri.recipes.data.remote.ExtractedRecipe
 import com.sabri.recipes.data.remote.RecipeAi
 import com.sabri.recipes.domain.ImportStage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -94,6 +101,55 @@ class LocalExtractorTest {
 
         val dto = extractor.extract("https://www.instagram.com/reel/abc/")
         assertEquals(1, dto.ingredients.size)
+    }
+
+    // The real guard around a download that never moves, with a clock that doesn't wait.
+
+    @Test fun stuckDownloadButCaptionHadARecipeKeepsIt() = runBlocking<Unit> {
+        reader.platform = "tiktok"
+        reader.downloadStuck = true
+        ai.caption = weak
+
+        val dto = withTimeout(2_000) { extractor.extract("https://www.tiktok.com/@chef/video/1") }
+
+        assertEquals(1, dto.ingredients.size)
+        assertEquals(0, ai.videoFileCalls)
+        assertNoTempFiles()
+    }
+
+    @Test fun stuckDownloadAndNoRecipeIsNoRecipeInText() = runBlocking<Unit> {
+        reader.platform = "tiktok"
+        reader.downloadStuck = true
+        ai.caption = none
+
+        val e = expectCode("no_recipe_in_text") { withTimeout(2_000) { extractor.extract("https://www.tiktok.com/@chef/video/1") } }
+
+        assertEquals(
+            "No recipe in the caption and the video couldn't be downloaded. You can paste the recipe text instead.",
+            e.message,
+        )
+        assertNoTempFiles()
+    }
+
+    @Test fun cancelledImportStaysACancelAndLeavesNoFolder() = runBlocking<Unit> {
+        reader.platform = "tiktok"
+        reader.downloadHangs = true
+        ai.caption = none
+        var error: Throwable? = null
+        val job = launch {
+            try {
+                extractor.extract("https://www.tiktok.com/@chef/video/1")
+            } catch (e: Throwable) {
+                error = e
+                throw e
+            }
+        }
+        while (reader.downloads == 0) yield()
+
+        job.cancelAndJoin()
+
+        assertTrue("was $error", error is CancellationException)
+        assertNoTempFiles()
     }
 
     @Test fun youtubeVideoPassFailingKeepsTheCaptionRecipe() = runBlocking<Unit> {
@@ -246,6 +302,7 @@ class LocalExtractorTest {
         var updateInstallsNewVersion = false
         var downloadFails = false
         var downloadHangs = false
+        var downloadStuck = false
         val infoUrls = mutableListOf<String>()
         var downloads = 0
         var updates = 0
@@ -263,6 +320,10 @@ class LocalExtractorTest {
             val file = File(dir, "video.mp4").apply { writeBytes(ByteArray(100)) }
             lastFile = file
             if (downloadHangs) awaitCancellation()
+            if (downloadStuck) {
+                var clock = 0L
+                guardDownload(80L * 1024 * 1024, { folderSize(dir) }, { clock }, { clock += it; yield() }, {}) { awaitCancellation() }
+            }
             if (downloadFails) throw ExtractException("fetch_failed", "Couldn't download the video: blocked")
             return file
         }
