@@ -87,9 +87,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sabri.recipes.R
+import com.sabri.recipes.ui.appContainer
+import com.sabri.recipes.ui.components.AnimatedDialog
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
+import com.sabri.recipes.ui.components.DialogButton
+import com.sabri.recipes.ui.components.DialogCard
 import com.sabri.recipes.ui.home.homeGlassEdge
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
@@ -188,7 +193,8 @@ private val SheetCorner = 28.dp
  * while the screen behind shrinks to 92 %, rounds its corners, blurs and dims ([Motion.SheetBehindIn]).
  * Closing (Back in the sheet, the system back, a tap above the sheet, or swiping it down): the sheet
  * slides off and the screen behind comes back ([Motion.SheetClose]). While swiping, the screen behind
- * follows the sheet. Numbers that don't need Android are in [SettingsSheetMotion].
+ * follows the sheet. With a typed key or model that isn't saved, closing asks first ([SettingsDraft]).
+ * Numbers that don't need Android are in [SettingsSheetMotion].
  */
 @Composable
 fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit) {
@@ -198,6 +204,15 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
+    val settings = appContainer().settings
+    val draft: SettingsDraft = viewModel { SettingsDraft() }
+
+    fun startDraft() = draft.start { settings.geminiApiKey to settings.geminiModel }
+
+    /** Every way to close the sheet by hand, except Save. Asks first when a typed key or model would be lost. */
+    fun requestClose() {
+        if (draft.mayClose()) state.close()
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)) {
         // The sheet's offset from its open place (px): 0 = open, [closed] = below the screen.
@@ -206,7 +221,10 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
         // How far the screen behind has gone back (0 = normal, 1 = small, round, blurred and dim).
         var behind by remember { mutableFloatStateOf(if (state.isOpen) 1f else 0f) }
         // The sheet is drawn while it's open or still sliding away.
-        var shown by remember { mutableStateOf(state.isOpen) }
+        var shown by remember {
+            if (state.isOpen) startDraft() // the app was killed with the sheet open
+            mutableStateOf(state.isOpen)
+        }
         val running = remember { arrayOfNulls<Job>(1) }
         val maxOver = with(density) { SettingsSheetMotion.OverDragMaxDp.dp.toPx() }
 
@@ -243,6 +261,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
                 }
                 joinAll(sheet, back)
                 shown = false
+                draft.forget()
             }
         }
 
@@ -260,7 +279,8 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
         /** Let go at [velocity] (px/s, down is positive): close, spring back up, or finish a close that's running. */
         fun release(velocity: Float) {
             when (SettingsSheetMotion.releaseAction(state.isOpen, offset / density.density, velocity / density.density)) {
-                SettingsSheetMotion.Release.CLOSE -> state.close()
+                // With a question to answer, the sheet springs back up behind it.
+                SettingsSheetMotion.Release.CLOSE -> if (draft.mayClose()) state.close() else settleOpen()
                 SettingsSheetMotion.Release.SPRING_BACK -> settleOpen(velocity)
                 SettingsSheetMotion.Release.FINISH_CLOSING -> settleClosed()
             }
@@ -268,17 +288,23 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
 
         LaunchedEffect(state.isOpen) {
             if (state.isOpen) {
+                startDraft() // before the sheet shows, so its fields are never empty for a moment
                 if (!shown) {
                     offset = closed
                     behind = 0f
                     shown = true
                 }
                 settleOpen()
-            } else if (shown) {
-                // The keyboard goes with the sheet.
-                focusManager.clearFocus()
-                keyboard?.hide()
-                settleClosed()
+            } else {
+                draft.end()
+                if (shown) {
+                    // The keyboard goes with the sheet.
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    settleClosed()
+                } else {
+                    draft.forget() // rotated while it was closing
+                }
             }
         }
 
@@ -303,7 +329,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
 
         if (shown) {
             // The newest back handler, so back closes the sheet before anything on the screen behind.
-            if (state.isOpen) BackHandler { state.close() }
+            if (state.isOpen) BackHandler { requestClose() }
 
             // ── The dimmed area: a tap closes the sheet ──────────────────
             val scrim = colors.scrim
@@ -315,18 +341,33 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClickLabel = "Close settings",
-                        onClick = { state.close() },
+                        onClick = { requestClose() },
                     )
                     .semantics { contentDescription = "Close settings" },
             )
 
             Sheet(
                 isOpen = state.isOpen,
+                draft = draft,
                 offset = { offset },
-                onClose = { state.close() },
+                onClose = { requestClose() },
+                onSaved = { state.close() },
                 onDrag = ::dragBy,
                 onRelease = ::release,
             )
+
+            // The same question as in Edit. Back or a tap outside the dialog means "Keep editing".
+            AnimatedDialog(value = if (draft.asking) Unit else null, onDismissRequest = draft::keepEditing) {
+                DialogCard(
+                    title = "Discard changes?",
+                    text = { Text("Your changes to the Gemini key or model won't be saved.") },
+                    confirmButton = {
+                        // It can still be tapped while the dialog fades out; after "Keep editing" that does nothing.
+                        DialogButton("Discard", onClick = { if (draft.asking) state.close() })
+                    },
+                    dismissButton = { DialogButton("Keep editing", onClick = draft::keepEditing) },
+                )
+            }
         }
     }
 }
@@ -336,7 +377,15 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
  * ([isOpen] false), the finger doesn't move it: the header doesn't drag, and the settings just scroll.
  */
 @Composable
-private fun Sheet(isOpen: Boolean, offset: () -> Float, onClose: () -> Unit, onDrag: (Float) -> Unit, onRelease: (Float) -> Unit) {
+private fun Sheet(
+    isOpen: Boolean,
+    draft: SettingsDraft,
+    offset: () -> Float,
+    onClose: () -> Unit,
+    onSaved: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onRelease: (Float) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val reduce = LocalReduceMotion.current
     val snackbar = remember { SnackbarHostState() }
@@ -434,7 +483,8 @@ private fun Sheet(isOpen: Boolean, offset: () -> Float, onClose: () -> Unit, onD
                 val scroll = rememberScrollState()
                 val viewport = remember(scroll) { SheetViewport(scroll) }
                 SettingsContent(
-                    onDone = onClose,
+                    draft = draft,
+                    onDone = onSaved,
                     snackbar = snackbar,
                     arriving = Motion.extras(reduce),
                     viewport = viewport,

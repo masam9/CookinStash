@@ -16,6 +16,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - Getting a recipe can no longer hang forever when the video download is stuck
 - If an import is interrupted, the uploaded video is deleted from Google the next time the app cleans up, instead of staying there for up to two days
 - Videos left over from interrupted imports no longer take up space on your phone
+- Closing the settings with a Gemini key or model you haven't saved now asks before throwing it away, and turning the phone keeps what you typed
 
 ## [0.8.2] - 2026-12-21
 

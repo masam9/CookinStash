@@ -4,6 +4,7 @@ import android.content.Context
 import com.sabri.recipes.domain.AppColor
 import com.sabri.recipes.domain.AppMode
 import com.sabri.recipes.domain.Appearance
+import com.sabri.recipes.domain.GeminiFields
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -27,12 +28,12 @@ class Settings(context: Context) {
     /** Your own Gemini API key, encrypted with the Android Keystore. Needed for every extraction. */
     var geminiApiKey: String
         get() = secrets.get("gemini_api_key").orEmpty()
-        set(value) = secrets.put("gemini_api_key", value.filterNot { it.isWhitespace() })
+        set(value) = secrets.put("gemini_api_key", GeminiFields.cleanKey(value))
 
     /** Gemini model id, e.g. "gemini-3.5-flash-lite". Blank = [DEFAULT_MODEL]. */
     var geminiModel: String
         get() = prefs.getString("gemini_model", "") ?: ""
-        set(value) = prefs.edit().putString("gemini_model", value.trim().removePrefix("models/")).apply()
+        set(value) = prefs.edit().putString("gemini_model", GeminiFields.cleanModel(value)).apply()
 
     /** The model to actually use: the chosen one, or [DEFAULT_MODEL]. */
     val effectiveModel: String
