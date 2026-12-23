@@ -1,14 +1,10 @@
 package com.sabri.recipes.ui.home
 
-import com.sabri.recipes.ui.home.HomeTitleText.line
-import com.sabri.recipes.ui.theme.Motion.Roll
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** When Home's title plays something, and when the number under it may change. */
+/** When Home's title plays something. */
 class HomeTitleMemoryTest {
     private val memory = HomeTitleMemory()
 
@@ -84,73 +80,5 @@ class HomeTitleMemoryTest {
         assertTrue(total(43))
         memory.appStartedWith(50)
         assertFalse("only the first time", total(43))
-    }
-
-    // ── The number ──────────────────────────────────────────────────────────
-
-    private val all = ListPlace(null, "")
-    private fun show(count: Int?, place: ListPlace = all, fullyVisible: Boolean = true) =
-        memory.show(line(count, place, total = count), place.takeIf { count != null }, fullyVisible)
-
-    private fun assertShown(text: String?, roll: Roll) {
-        assertEquals(text, memory.line?.toString())
-        assertEquals(roll, memory.roll)
-    }
-
-    @Test fun theFirstNumberIsJustThere() {
-        assertNull(memory.line)
-        show(null, fullyVisible = false)
-        assertNull(memory.line)
-        show(42, fullyVisible = false)
-        assertShown("42 recipes", Roll.NONE)
-    }
-
-    @Test fun theOldNumberStaysUntilHomeIsFullyVisible() {
-        show(42)
-        show(43, fullyVisible = false)
-        assertEquals("42 recipes", memory.line.toString())
-        show(43)
-        assertShown("43 recipes", Roll.UP)
-        show(41, fullyVisible = false)
-        assertEquals("43 recipes", memory.line.toString())
-        show(41)
-        assertShown("41 recipes", Roll.DOWN)
-    }
-
-    @Test fun theFirstRecipeWaitsToo() {
-        show(0)
-        assertNull(memory.line)
-        show(1, fullyVisible = false)
-        assertNull(memory.line)
-        show(1)
-        assertEquals("1 recipe", memory.line.toString())
-    }
-
-    @Test fun anotherCategoryNeverWaits() {
-        // For example: the selected category was deleted in the Categories card.
-        memory.show(line(0, ListPlace(5, ""), total = 42), ListPlace(5, ""), fullyVisible = true)
-        assertEquals("0 recipes", memory.line.toString())
-        show(42, fullyVisible = false)
-        assertShown("42 recipes", Roll.UP)
-        show(3, ListPlace(null, "egg"), fullyVisible = false)
-        assertShown("3 found", Roll.DOWN)
-    }
-
-    @Test fun anotherTotalButTheSameCategoryKeepsItsNumber() {
-        val breakfast = ListPlace(1, "")
-        total(42)
-        show(8, breakfast)
-        assertTrue("the yolk jumps", total(43))
-        show(8, breakfast)
-        assertEquals("8 recipes", memory.line.toString())
-    }
-
-    @Test fun aNewHomeForgetsTheNumberOfACategoryButNotTheTotal() {
-        show(42)
-        memory.newHome()
-        assertEquals("still my stash: rolls from here", "42 recipes", memory.line.toString())
-        show(8, ListPlace(1, ""))
-        memory.newHome()
-        assertNull("the new Home starts at All", memory.line)
     }
 }

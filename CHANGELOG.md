@@ -7,7 +7,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ### Added
 - Export all your recipes, categories and pictures into one backup file, and import them again, for example on a new phone
-- The title on Home shows the category you picked and how many recipes are in it
+- The title on Home shows the category you picked
 
 ### Changed
 - When a video takes long to load, the app now tells you that slow internet can be the reason

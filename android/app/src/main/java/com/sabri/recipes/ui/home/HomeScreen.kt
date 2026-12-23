@@ -201,16 +201,15 @@ internal class HomeViewModel(repo: RecipeRepository, title: HomeTitleMemory) : V
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** The list, with what it was loaded for: right after a tap it's still the old one. */
-    val recipes = combine(query, selected) { q, c -> ListPlace(c, q) }
-        .flatMapLatest { place -> repo.observeRecipes(place.category, place.query).map { HomeList(place, it) } }
+    val recipes = combine(query, selected) { q, c -> q to c }
+        .flatMapLatest { (q, c) -> repo.observeRecipes(c, q).map { HomeList(c, q, it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    /** All recipes, whatever is selected or searched. */
+    /** How many recipes there are, whatever is selected or searched: only to notice a new one. */
     val total = repo.observeRecipeCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     init {
-        title.newHome()
         viewModelScope.launch { title.appStartedWith(repo.observeRecipeCount().first()) }
     }
 
@@ -220,8 +219,8 @@ internal class HomeViewModel(repo: RecipeRepository, title: HomeTitleMemory) : V
     }
 }
 
-/** Home's [recipes] for [place]. */
-internal data class HomeList(val place: ListPlace, val recipes: List<RecipeWithDetails>)
+/** Home's [recipes], loaded for [category] (null = All) and what's typed in the search. */
+internal data class HomeList(val category: Long?, val query: String, val recipes: List<RecipeWithDetails>)
 
 private val SidePadding = 20.dp
 
@@ -270,10 +269,10 @@ fun HomeScreen(
     val density = LocalDensity.current
 
     val list = loaded?.recipes
-    val place = loaded?.place
     // Nothing saved at all (not just nothing matching the search or filter). Going back to All from an
     // empty category, the list is still that category's for a moment.
-    val libraryEmpty = list != null && list.isEmpty() && query.isEmpty() && selected == null && place == ListPlace(null, "")
+    val libraryEmpty = list != null && list.isEmpty() && query.isEmpty() && selected == null &&
+        loaded?.category == null && loaded?.query.isNullOrEmpty()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // While searching, the keyboard covers the bottom: the results can still scroll above it and the bar.
     val keyboardInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
@@ -472,8 +471,7 @@ fun HomeScreen(
     val titleState = rememberHomeTitle(
         memory = app.homeTitle,
         title = title,
-        line = place?.let { HomeTitleText.line(list?.size, it, total) },
-        place = place,
+        loaded = list != null,
         total = total,
         searching = barMode == BottomBarLayout.Mode.SEARCH || query.isNotBlank(),
         fullyVisible = fullyVisible,
@@ -501,7 +499,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 fullWidth("header") {
-                    HomeTitle(titleState, title, app.homeTitle.line, app.homeTitle.roll)
+                    HomeTitle(titleState, title)
                 }
                 notice?.let { text ->
                     fullWidth("notice") {

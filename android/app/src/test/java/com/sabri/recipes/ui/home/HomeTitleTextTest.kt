@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** What Home's title and the line under it say, which size fits, and where a word can be cut. */
+/** What Home's title says, which size fits, and where a word can be cut. */
 class HomeTitleTextTest {
     private val categories = listOf(CategoryName(1, "Breakfast"), CategoryName(2, " Dinner "))
 
@@ -19,34 +19,6 @@ class HomeTitleTextTest {
     @Test fun aCategoryThatIsntLoadedHasNoTitleYet() {
         assertNull(HomeTitleText.title(1, emptyList()))
         assertEquals("My stash", HomeTitleText.title(null, emptyList()))
-    }
-
-    private fun line(count: Int?, category: Long? = null, query: String = "", total: Int? = 50) =
-        HomeTitleText.line(count, ListPlace(category, query), total)?.toString()
-
-    @Test fun theLineCountsRecipes() {
-        assertEquals("1 recipe", line(1))
-        assertEquals("2 recipes", line(2))
-        assertEquals("42 recipes", line(42))
-        assertEquals("0 recipes", line(0, category = 1))
-        assertEquals("1 recipe", line(1, category = 1))
-    }
-
-    @Test fun whileSearchingItSaysWhatWasFound() {
-        assertEquals("1 found", line(1, query = "egg"))
-        assertEquals("3 found", line(3, category = 1, query = "egg"))
-        assertNull("the list already says so", line(0, query = "egg"))
-        // Only a space typed: the list isn't filtered.
-        assertEquals("3 recipes", line(3, query = " "))
-    }
-
-    @Test fun nothingWhileLoadingOrWithAnEmptyLibrary() {
-        assertNull(line(null))
-        assertNull(line(null, category = 1))
-        assertNull(line(0, total = 0))
-        assertNull("deleted the last recipe of all", line(0, category = 1, total = 0))
-        assertNull("don't know yet", line(0, category = 1, total = null))
-        assertEquals("8 recipes", line(8, category = 1, total = null))
     }
 
     @Test fun theBiggestStyleThatFits() {

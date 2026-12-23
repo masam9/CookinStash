@@ -5,8 +5,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -54,7 +51,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.sabri.recipes.ui.components.RollingText
 import com.sabri.recipes.ui.theme.EggColors
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
@@ -193,16 +189,14 @@ internal class HomeTitleState(word: String, hidden: Boolean, private val scope: 
  * - [title] changes: the letters change and the yolk hops.
  * - [total], the number of all recipes, went up: the yolk jumps once Home is [fullyVisible].
  *
- * [line] is the line for the list that has loaded for [place] (null: not yet); what's shown is
- * [HomeTitleMemory.line]. Nothing plays while the title isn't on screen ([titleVisible], which gets
- * the title's bottom edge in the header) or with "Remove animations".
+ * [loaded]: the first list of recipes is there. Nothing plays while the title isn't on screen
+ * ([titleVisible], which gets the title's bottom edge in the header) or with "Remove animations".
  */
 @Composable
 internal fun rememberHomeTitle(
     memory: HomeTitleMemory,
     title: String,
-    line: CountLine?,
-    place: ListPlace?,
+    loaded: Boolean,
     total: Int?,
     searching: Boolean,
     fullyVisible: Boolean,
@@ -210,14 +204,14 @@ internal fun rememberHomeTitle(
 ): HomeTitleState {
     val extras by rememberUpdatedState(Motion.extras(LocalReduceMotion.current))
     val visible by rememberUpdatedState(titleVisible)
-    val loaded by rememberUpdatedState(place != null)
+    val ready by rememberUpdatedState(loaded)
     val scope = rememberCoroutineScope()
     val state = remember { HomeTitleState(title, hidden = memory.startPending && extras, scope) }
 
     LaunchedEffect(title) {
         if (memory.startPending) {
             // After the first frame with the recipes in it, so it doesn't stutter while they load.
-            withTimeoutOrNull(Motion.Screen.toLong()) { snapshotFlow { loaded }.first { it } }
+            withTimeoutOrNull(Motion.Screen.toLong()) { snapshotFlow { ready }.first { it } }
             repeat(2) { withFrameNanos { } }
             if (memory.start() && extras && visible(state.bottom)) state.arrive(title) else state.set(title)
         } else if (state.hidden) {
@@ -226,7 +220,6 @@ internal fun rememberHomeTitle(
             if (extras && visible(state.bottom)) state.change(title) else state.set(title)
         }
     }
-    LaunchedEffect(line, place, fullyVisible) { memory.show(line, place, fullyVisible) }
     LaunchedEffect(total, fullyVisible, searching) {
         if (total != null && memory.added(total, fullyVisible, searching, visible(state.bottom)) && extras) state.jump()
     }
@@ -234,14 +227,14 @@ internal fun rememberHomeTitle(
 }
 
 /**
- * "My stash" or the selected category, with a little egg yolk as its full stop, and the number of
- * recipes ([line], rolling the way of [roll]) under it. See docs/design/MOTION.md, "Home's title".
+ * "My stash" or the selected category, with a little egg yolk as its full stop. See
+ * docs/design/MOTION.md, "Home's title".
  *
  * One line, always as tall as `displaySmall`: a name that doesn't fit gets the smaller style, then a
- * "…". TalkBack reads [title] and the number as one heading.
+ * "…". TalkBack reads [title] as a heading.
  */
 @Composable
-internal fun HomeTitle(state: HomeTitleState, title: String, line: CountLine?, roll: Motion.Roll) {
+internal fun HomeTitle(state: HomeTitleState, title: String) {
     val colors = MaterialTheme.colorScheme
     val big = MaterialTheme.typography.displaySmall
     val small = MaterialTheme.typography.headlineMedium
@@ -254,73 +247,62 @@ internal fun HomeTitle(state: HomeTitleState, title: String, line: CountLine?, r
     val above = WindowInsets.statusBars.getTop(density) + with(density) { TitleTop.roundToPx() }
     SideEffect { state.bottom = above + height }
 
-    Column(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(top = TitleTop).clearAndSetSemantics {
-            heading()
-            contentDescription = if (line == null) title else "$title, $line"
-        },
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(top = TitleTop).height(with(density) { height.toDp() })
+            .clearAndSetSemantics {
+                heading()
+                contentDescription = title
+            },
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(with(density) { height.toDp() })) {
-            val width = constraints.maxWidth.toFloat()
-            // The yolk grows with the letters.
-            val yolk = with(density) { YolkSizeDp.dp.toPx() * big.fontSize.toPx() / big.fontSize.value.dp.toPx() }
-            val gap = with(density) { YolkGap.toPx() }
-            val measure = remember(measurer, big, small, density, width) {
-                { text: String -> Word.measure(text, measurer, big, small, room = width - gap - yolk, ground) }
-            }
-            // Each word is measured once: the one that leaves was just on screen.
-            val measured = remember(measure) { HashMap<String, Word>() }
-            val word = measured.getOrPut(state.word) { measure(state.word) }
-            val leaving = state.leaving?.let { measured.getOrPut(it) { measure(it) } }
-            val ink = colors.onBackground
-
-            Spacer(
-                Modifier.fillMaxSize().drawBehind {
-                    if (state.hidden) return@drawBehind
-                    if (!state.moving) {
-                        word.draw(this, ink)
-                    } else {
-                        val millis = state.letterMillis
-                        leaving?.draw(this, ink) { HomeTitleMotion.leaving(it, millis) }
-                        // They come from below, but never over the line under the title.
-                        clipRect(left = -size.width, top = -size.height, right = 2 * size.width, bottom = size.height) {
-                            word.draw(this, ink) { HomeTitleMotion.arriving(it, millis) }
-                        }
-                    }
-                    val end = if (state.moving && leaving != null) {
-                        leaving.width + (word.width - leaving.width) * HomeTitleMotion.yolkMoved(state.letterMillis)
-                    } else word.width
-                    drawYolk(state.pose(), left = end + gap, ground = ground, size = yolk)
-                },
-            )
-
-            // Only decoration, so TalkBack doesn't see it (the title above clears everything in it).
-            val yolkLeft = word.width + gap
-            val roomDp by rememberUpdatedState(with(density) { (width - yolkLeft - yolk).toDp().value })
-            val extras by rememberUpdatedState(Motion.extras(LocalReduceMotion.current))
-            Box(
-                Modifier
-                    .offset {
-                        val touch = YolkTouch.toPx()
-                        // At the right edge it moves in, and still covers the yolk.
-                        val x = (yolkLeft + yolk / 2 - touch / 2).coerceIn(0f, (width - touch).coerceAtLeast(0f))
-                        IntOffset(x.roundToInt(), (ground - yolk / 2 - touch / 2).roundToInt())
-                    }
-                    .wrapContentSize(Alignment.TopStart, unbounded = true)
-                    .size(YolkTouch)
-                    .pointerInput(state) { detectTapGestures { if (extras) state.tap(roomDp) } },
-            )
+        val width = constraints.maxWidth.toFloat()
+        // The yolk grows with the letters.
+        val yolk = with(density) { YolkSizeDp.dp.toPx() * big.fontSize.toPx() / big.fontSize.value.dp.toPx() }
+        val gap = with(density) { YolkGap.toPx() }
+        val measure = remember(measurer, big, small, density, width) {
+            { text: String -> Word.measure(text, measurer, big, small, room = width - gap - yolk, ground) }
         }
-        Box(Modifier.fillMaxWidth()) {
-            val style = MaterialTheme.typography.bodyMedium
-            Text(" ", style = style) // keeps the line's space when it's empty
-            if (line != null) {
-                Row {
-                    RollingText("${line.count}", roll, style, color = colors.onSurfaceVariant)
-                    Text(" ${line.word}", style = style, color = colors.onSurfaceVariant)
+        // Each word is measured once: the one that leaves was just on screen.
+        val measured = remember(measure) { HashMap<String, Word>() }
+        val word = measured.getOrPut(state.word) { measure(state.word) }
+        val leaving = state.leaving?.let { measured.getOrPut(it) { measure(it) } }
+        val ink = colors.onBackground
+
+        Spacer(
+            Modifier.fillMaxSize().drawBehind {
+                if (state.hidden) return@drawBehind
+                if (!state.moving) {
+                    word.draw(this, ink)
+                } else {
+                    val millis = state.letterMillis
+                    leaving?.draw(this, ink) { HomeTitleMotion.leaving(it, millis) }
+                    // They come from below, but never over the category row.
+                    clipRect(left = -size.width, top = -size.height, right = 2 * size.width, bottom = size.height) {
+                        word.draw(this, ink) { HomeTitleMotion.arriving(it, millis) }
+                    }
                 }
-            }
-        }
+                val end = if (state.moving && leaving != null) {
+                    leaving.width + (word.width - leaving.width) * HomeTitleMotion.yolkMoved(state.letterMillis)
+                } else word.width
+                drawYolk(state.pose(), left = end + gap, ground = ground, size = yolk)
+            },
+        )
+
+        // Only decoration, so TalkBack doesn't see it (the title above clears everything in it).
+        val yolkLeft = word.width + gap
+        val roomDp by rememberUpdatedState(with(density) { (width - yolkLeft - yolk).toDp().value })
+        val extras by rememberUpdatedState(Motion.extras(LocalReduceMotion.current))
+        Box(
+            Modifier
+                .offset {
+                    val touch = YolkTouch.toPx()
+                    // At the right edge it moves in, and still covers the yolk.
+                    val x = (yolkLeft + yolk / 2 - touch / 2).coerceIn(0f, (width - touch).coerceAtLeast(0f))
+                    IntOffset(x.roundToInt(), (ground - yolk / 2 - touch / 2).roundToInt())
+                }
+                .wrapContentSize(Alignment.TopStart, unbounded = true)
+                .size(YolkTouch)
+                .pointerInput(state) { detectTapGestures { if (extras) state.tap(roomDp) } },
+        )
     }
 }
 

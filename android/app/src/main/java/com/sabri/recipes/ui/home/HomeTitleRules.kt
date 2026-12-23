@@ -1,9 +1,6 @@
 package com.sabri.recipes.ui.home
 
 import androidx.compose.animation.core.Easing
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.sabri.recipes.domain.CategoryName
 import com.sabri.recipes.ui.theme.Motion
 import java.text.BreakIterator
@@ -11,16 +8,6 @@ import java.util.Locale
 import kotlin.math.PI
 
 // The rules of Home's title (HomeTitle.kt), without a phone around them, so they can be tested.
-
-/** What a list on Home was loaded for: a category (null = All) and what's typed in the search. */
-internal data class ListPlace(val category: Long?, val query: String) {
-    val searching: Boolean get() = query.isNotBlank()
-}
-
-/** The line under the title: only its number rolls, [word] doesn't move. */
-internal data class CountLine(val count: Int, val word: String) {
-    override fun toString() = "$count $word"
-}
 
 internal object HomeSelection {
     /** [selected], or null (All) when that category is gone. [existing] is null while the categories load. */
@@ -34,19 +21,6 @@ internal object HomeTitleText {
     /** The title for the [selected] category (null = All). Null when it isn't among [categories] (yet). */
     fun title(selected: Long?, categories: List<CategoryName>): String? =
         if (selected == null) All else categories.firstOrNull { it.id == selected }?.name?.trim()
-
-    /**
-     * The line for [count] recipes in [place], out of [total] in the whole library; null = empty.
-     * [count] and [total] are null while they load.
-     */
-    fun line(count: Int?, place: ListPlace, total: Int?): CountLine? = when {
-        count == null -> null
-        // "No recipes match." is already in the list.
-        place.searching -> if (count == 0) null else CountLine(count, "found")
-        // Nothing saved at all: the empty library says so.
-        count == 0 && (place.category == null || total == null || total == 0) -> null
-        else -> CountLine(count, if (count == 1) "recipe" else "recipes")
-    }
 
     /** The title's style: big, small, or small and cut off with "…". */
     enum class Fit { BIG, SMALL, SMALL_CUT }
@@ -110,22 +84,14 @@ internal object HomeTitleText {
 
 /**
  * What Home's title remembers as long as the app runs, also while Home isn't on screen: whether it
- * has fallen in, how many recipes there were when I last saw Home, and the line under the title.
+ * has fallen in, and how many recipes there were when I last saw Home. That number is never shown,
+ * it's only there to notice a new recipe.
  */
 internal class HomeTitleMemory {
     private var started = false
 
     /** The recipes in total when Home was last seen; null = not known yet. */
     private var seenTotal: Int? = null
-
-    /** The line that's shown, for the list in [linePlace] (null: nothing has been loaded yet). */
-    var line by mutableStateOf<CountLine?>(null)
-        private set
-    private var linePlace: ListPlace? = null
-
-    /** Which way the number in [line] rolls. */
-    var roll by mutableStateOf(Motion.Roll.NONE)
-        private set
 
     /** The title hasn't fallen in yet: it stays hidden until [start]. */
     val startPending: Boolean get() = !started
@@ -156,24 +122,6 @@ internal class HomeTitleMemory {
         if (before != null && !searching && !fullyVisible) return false
         seenTotal = total
         return before != null && total > before && !searching && titleVisible
-    }
-
-    /**
-     * The list for [place] has loaded (null: not yet), and [now] is its line. A new number for the
-     * same list waits until Home is [fullyVisible], so I see it roll.
-     */
-    fun show(now: CountLine?, place: ListPlace?, fullyVisible: Boolean) {
-        if (place == null || (place == linePlace && !fullyVisible)) return
-        roll = Motion.rollDirection(line?.count, now?.count)
-        line = now
-        linePlace = place
-    }
-
-    /** Home was opened anew. It starts at All, so another list's number would be wrong. */
-    fun newHome() {
-        if (linePlace == ListPlace(null, "")) return
-        line = null
-        linePlace = null
     }
 }
 
