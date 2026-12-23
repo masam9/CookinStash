@@ -31,6 +31,7 @@ import com.sabri.recipes.R
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.remote.GeminiModels
+import com.sabri.recipes.domain.GeminiFields
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
@@ -57,12 +58,14 @@ private val SUGGESTED_MODELS = listOf(
 /**
  * What's in the settings sheet ([SettingsSheetHost]): appearance, Gemini, backup and the video reader.
  * [modifier] makes it scroll; [viewport] is that scroll, for the Backup card. Messages show in
- * [snackbar]. Save keeps the Gemini fields and closes the sheet ([onDone]). While [arriving], the
- * sections rise in one after another and the color circles pop in ([sheetRise], [sheetPop]).
+ * [snackbar]. The Gemini fields are in [draft]; Save keeps them and closes the sheet ([onDone]). While
+ * [arriving], the sections rise in one after another and the color circles pop in ([sheetRise],
+ * [sheetPop]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsContent(
+    draft: SettingsDraft,
     onDone: () -> Unit,
     snackbar: SnackbarHostState,
     arriving: Boolean,
@@ -76,9 +79,7 @@ internal fun SettingsContent(
 
     val appColor by settings.appColor.collectAsState()
     val appMode by settings.appMode.collectAsState()
-    var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
     var showKey by remember { mutableStateOf(false) }
-    var model by remember { mutableStateOf(settings.geminiModel) }
     var modelMenuOpen by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(SUGGESTED_MODELS) }
     var loadingModels by remember { mutableStateOf(false) }
@@ -108,16 +109,16 @@ internal fun SettingsContent(
         Section(arriving, 4) {
             LabeledField(
                 label = "Gemini API key",
-                value = apiKey,
+                value = draft.apiKey,
                 onValueChange = {
                     // Models loaded for the previous key may not apply to this one: reset the list.
-                    if (it != apiKey) { models = SUGGESTED_MODELS; modelStatus = null }
-                    apiKey = it
+                    if (it != draft.apiKey) { models = SUGGESTED_MODELS; modelStatus = null }
+                    draft.apiKey = it
                 },
-                helper = if (apiKey.isBlank()) "Add your Gemini API key to extract recipes."
+                helper = if (draft.apiKey.isBlank()) "Add your Gemini API key to extract recipes."
                 else "Saved encrypted on this phone. Only sent to Google.",
                 placeholder = "AIza…",
-                isError = apiKey.isBlank(),
+                isError = draft.apiKey.isBlank(),
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 trailingIcon = {
@@ -132,14 +133,14 @@ internal fun SettingsContent(
         }
         Section(arriving, 5) {
             // The model that will really be used (also shows a model the app switched to by itself).
-            val using = model.trim().removePrefix("models/").let {
+            val using = GeminiFields.cleanModel(draft.model).let {
                 if (it.isEmpty()) "Using: ${Settings.DEFAULT_MODEL} (default)." else "Using: $it."
             }
             ExposedDropdownMenuBox(expanded = modelMenuOpen, onExpandedChange = { modelMenuOpen = it }) {
                 LabeledField(
                     label = "Gemini model",
-                    value = model,
-                    onValueChange = { model = it },
+                    value = draft.model,
+                    onValueChange = { draft.model = it },
                     placeholder = Settings.DEFAULT_MODEL,
                     helper = "$using ${modelStatus ?: "Pick one, or type any model id."}",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
@@ -164,7 +165,7 @@ internal fun SettingsContent(
                                     }
                                 }
                             },
-                            onClick = { model = m.id; modelMenuOpen = false },
+                            onClick = { draft.model = m.id; modelMenuOpen = false },
                         )
                     }
                 }
@@ -174,11 +175,11 @@ internal fun SettingsContent(
                 onClick = {
                     loadingModels = true
                     modelStatus = null
-                    val keyUsed = apiKey
+                    val keyUsed = draft.apiKey
                     scope.launch {
                         try {
-                            val loaded = GeminiModels.list(keyUsed.filterNot { it.isWhitespace() })
-                            if (apiKey != keyUsed) return@launch // key edited while loading: drop stale result
+                            val loaded = GeminiModels.list(GeminiFields.cleanKey(keyUsed))
+                            if (draft.apiKey != keyUsed) return@launch // key edited while loading: drop stale result
                             if (loaded.isEmpty()) {
                                 modelStatus = "No Gemini models found for this key."
                             } else {
@@ -187,13 +188,13 @@ internal fun SettingsContent(
                                 modelMenuOpen = true
                             }
                         } catch (t: Throwable) {
-                            if (apiKey == keyUsed) modelStatus = ExtractException.from(t).message
+                            if (draft.apiKey == keyUsed) modelStatus = ExtractException.from(t).message
                         } finally {
                             loadingModels = false
                         }
                     }
                 },
-                enabled = apiKey.isNotBlank() && !loadingModels,
+                enabled = draft.apiKey.isNotBlank() && !loadingModels,
                 content = if (loadingModels) {
                     { FriedEgg(EggGrowth.Text, wobbling = true, modifier = Modifier.size(24.dp)) }
                 } else null,
@@ -201,9 +202,12 @@ internal fun SettingsContent(
             MainButton(
                 "Save",
                 onClick = {
-                    settings.geminiApiKey = apiKey
-                    settings.geminiModel = model
-                    onDone()
+                    // Not while the sheet is already sliding away: that would save what was just discarded.
+                    if (draft.active) {
+                        settings.geminiApiKey = draft.apiKey
+                        settings.geminiModel = draft.model
+                        onDone()
+                    }
                 },
             )
         }
