@@ -1,5 +1,6 @@
 package com.sabri.recipes.ui.settings
 
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
@@ -52,6 +53,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -79,6 +81,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -87,6 +90,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sabri.recipes.R
 import com.sabri.recipes.ui.appContainer
@@ -95,11 +101,14 @@ import com.sabri.recipes.ui.components.CookIcon
 import com.sabri.recipes.ui.components.CookIconButton
 import com.sabri.recipes.ui.components.DialogButton
 import com.sabri.recipes.ui.components.DialogCard
+import com.sabri.recipes.ui.components.LocalThemeReveal
+import com.sabri.recipes.ui.components.findActivity
 import com.sabri.recipes.ui.home.homeGlassEdge
 import com.sabri.recipes.ui.theme.LocalReduceMotion
 import com.sabri.recipes.ui.theme.Motion
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
@@ -211,7 +220,29 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
     val settings = appContainer().settings
     val draft: SettingsDraft = viewModel { SettingsDraft() }
 
-    fun startDraft() = draft.start { settings.geminiApiKey to settings.geminiModel }
+    // It lives here, not in the sheet: the window has to stay secure a moment longer than the key shows.
+    val view = LocalView.current
+    val keyVisibility = remember(view) {
+        KeyVisibility { secure ->
+            val flag = WindowManager.LayoutParams.FLAG_SECURE
+            view.context.findActivity()?.window?.setFlags(if (secure) flag else 0, flag)
+        }
+    }
+    val reveal = LocalThemeReveal.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(keyVisibility, keyVisibility.wanted) {
+        keyVisibility.follow(
+            frame = { withFrameNanos { } },
+            settled = {
+                snapshotFlow { reveal?.snapshot }.first { it == null }
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            },
+        )
+    }
+    // The app goes to the background: when I come back, I have to tap Show again.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { keyVisibility.hide() }
+
+    fun startDraft() = draft.start { settings.geminiKey to settings.geminiModel }
 
     /** Every way to close the sheet by hand, except Save. Asks first when a typed key or model would be lost. */
     fun requestClose() {
@@ -267,6 +298,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
                 joinAll(sheet, back)
                 shown = false
                 draft.forget()
+                keyVisibility.hide()
             }
         }
 
@@ -354,6 +386,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
             Sheet(
                 isOpen = state.isOpen,
                 draft = draft,
+                keyVisibility = keyVisibility,
                 offset = { offset },
                 onClose = { requestClose() },
                 onSaved = { state.close() },
@@ -385,6 +418,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
 private fun Sheet(
     isOpen: Boolean,
     draft: SettingsDraft,
+    keyVisibility: KeyVisibility,
     offset: () -> Float,
     onClose: () -> Unit,
     onSaved: () -> Unit,
@@ -489,6 +523,7 @@ private fun Sheet(
                 val viewport = remember(scroll) { SheetViewport(scroll) }
                 SettingsContent(
                     draft = draft,
+                    keyVisibility = keyVisibility,
                     onDone = onSaved,
                     snackbar = snackbar,
                     arriving = Motion.extras(reduce),

@@ -11,13 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
 /** Gemini key and model, the colors and the home layout, editable in the app. Saved on the phone. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val secrets = SecretStore(context)
+    private val secrets = secretStore(context)
 
     init {
         // Move a key saved in plain text by an earlier build into encrypted storage.
-        prefs.getString("gemini_api_key", null)?.let { plain ->
-            if (plain.isNotEmpty()) secrets.put("gemini_api_key", plain)
-            prefs.edit().remove("gemini_api_key").apply()
+        // If that fails, it stays where it is, and the next start tries again.
+        prefs.getString(GEMINI_KEY, null)?.let { plain ->
+            if (plain.isEmpty() || secrets.put(GEMINI_KEY, plain)) prefs.edit().remove(GEMINI_KEY).apply()
         }
         // v0.3.0: no recipe server any more; forget its address and token.
         if (prefs.contains("server_url") || prefs.contains("app_token")) {
@@ -26,9 +26,16 @@ class Settings(context: Context) {
     }
 
     /** Your own Gemini API key, encrypted with the Android Keystore. Needed for every extraction. */
-    var geminiApiKey: String
-        get() = secrets.get("gemini_api_key").orEmpty()
-        set(value) = secrets.put("gemini_api_key", GeminiFields.cleanKey(value))
+    val geminiKey: Secret
+        get() = prefs.getString(GEMINI_KEY, null)?.let { Secret.Value(GeminiFields.cleanKey(it)) } // couldn't be moved yet
+            ?: secrets.get(GEMINI_KEY)
+
+    /** Saves the key; an empty one deletes it. False: that didn't work, and the old key is still there. */
+    fun saveGeminiKey(typed: String): Boolean {
+        if (!secrets.put(GEMINI_KEY, GeminiFields.cleanKey(typed))) return false
+        // One from an earlier build that couldn't be moved must not come back over this one.
+        return !prefs.contains(GEMINI_KEY) || prefs.edit().remove(GEMINI_KEY).commit()
+    }
 
     /** Gemini model id, e.g. "gemini-3.5-flash-lite". Blank = [DEFAULT_MODEL]. */
     var geminiModel: String
@@ -91,6 +98,8 @@ class Settings(context: Context) {
     }
 
     companion object {
+        private const val GEMINI_KEY = "gemini_api_key"
+
         /**
          * Flash-Lite on purpose: reading a recipe from a caption or a short video is a simple task,
          * and the bigger Flash model was too slow for videos in practice (requests timed out).

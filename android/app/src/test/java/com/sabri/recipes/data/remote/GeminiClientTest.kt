@@ -1,5 +1,6 @@
 package com.sabri.recipes.data.remote
 
+import com.sabri.recipes.data.Secret
 import com.sabri.recipes.data.model.AppJson
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.SourceContent
@@ -30,7 +31,7 @@ import java.util.Base64
 
 class GeminiClientTest {
     private lateinit var server: MockWebServer
-    private var key = "test-key"
+    private var key: Secret = Secret.Value("test-key")
 
     private val src = SourceContent(
         platform = "tiktok", url = "https://www.tiktok.com/@chef/video/1", title = "Pasta",
@@ -360,9 +361,33 @@ class GeminiClientTest {
     }
 
     @Test fun noKeyFailsWithoutCallingGoogle() = runBlocking {
-        key = "  "
-        expectCode("no_api_key") { client().extractFromText(src) }
+        for (none in listOf(Secret.None, Secret.Value("  "))) {
+            key = none
+            val e = errorOf { client().extractFromText(src) }
+            assertEquals("no_api_key", e.code)
+            assertEquals("Add your Gemini API key in Settings.", e.message)
+        }
         assertEquals(0, server.requestCount)
+    }
+
+    @Test fun anUnreadableKeyIsNotAMissingOne() = runBlocking {
+        key = Secret.Unreadable
+        val e = errorOf { client().extractFromText(src) }
+        assertEquals("key_unreadable", e.code)
+        assertEquals("Couldn't read your saved Gemini key. Try again, or enter it again in Settings.", e.message)
+        assertEquals(0, server.requestCount)
+        // It was only for a moment: Retry works.
+        key = Secret.Value("test-key")
+        server.enqueue(answer())
+        client().extractFromText(src)
+        assertEquals("test-key", server.takeRequest().getHeader("x-goog-api-key"))
+    }
+
+    private suspend fun errorOf(block: suspend () -> Unit): ExtractException = try {
+        block()
+        throw AssertionError("no error")
+    } catch (e: ExtractException) {
+        e
     }
 
     @Test fun unreachableIsNetwork() = runBlocking {

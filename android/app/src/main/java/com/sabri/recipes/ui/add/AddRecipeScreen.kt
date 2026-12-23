@@ -594,7 +594,7 @@ private enum class SecondAction { SETTINGS, PASTE }
 
 /** Same rules as before: Settings for key and model errors, nothing for no connection, else Paste text. */
 private fun secondAction(code: String): SecondAction? = when (code) {
-    "no_api_key", "bad_api_key", "bad_model" -> SecondAction.SETTINGS
+    "no_api_key", "key_unreadable", "bad_api_key", "bad_model" -> SecondAction.SETTINGS
     "network" -> null // pasting text needs the internet too; Retry is the way out
     // location_unsupported: Settings can't help; pasted text also goes to Gemini, but may be worth a try.
     else -> SecondAction.PASTE

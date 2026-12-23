@@ -1,5 +1,6 @@
 package com.sabri.recipes.ui.settings
 
+import com.sabri.recipes.data.Secret
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,7 +8,7 @@ import org.junit.Test
 
 /** What's typed in the Gemini fields, and when closing the settings asks first. */
 class SettingsDraftTest {
-    private var savedKey = "test-key"
+    private var savedKey: Secret = Secret.Value("test-key")
     private var savedModel = "gemini-a"
     private val draft = SettingsDraft()
 
@@ -99,7 +100,7 @@ class SettingsDraftTest {
         open()
         draft.apiKey = "thrown-away"
         draft.end()
-        savedKey = "other-key"
+        savedKey = Secret.Value("other-key")
         open()
         assertEquals("other-key", draft.apiKey)
         assertFalse(draft.changed)
@@ -110,5 +111,134 @@ class SettingsDraftTest {
         draft.apiKey = "new-key"
         draft.forget()
         assertEquals("new-key", draft.apiKey)
+    }
+
+    // ── Saving ──────────────────────────────────────────────────────────────
+
+    private val written = mutableListOf<String>()
+    private var keyWorks = true
+    private fun save() = draft.save(
+        saveKey = { written += "key:$it"; keyWorks },
+        saveModel = { written += "model:$it" },
+    )
+
+    @Test fun savingWithoutAChangeWritesNothing() {
+        open()
+        draft.apiKey = " test-key\n"
+        assertTrue(save())
+        assertEquals(emptyList<String>(), written)
+    }
+
+    @Test fun savingOnlyWritesWhatIChanged() {
+        open()
+        draft.model = "gemini-b"
+        assertTrue(save())
+        assertEquals(listOf("model:gemini-b"), written)
+        written.clear()
+        draft.apiKey = " new-key "
+        assertTrue(save())
+        assertEquals("the model is saved already", listOf("key:new-key"), written)
+    }
+
+    @Test fun emptyingAReadableKeyDeletesIt() {
+        open()
+        draft.apiKey = ""
+        assertTrue(save())
+        assertEquals(listOf("key:"), written)
+    }
+
+    @Test fun withNoKeyYetATypedOneIsSaved() {
+        savedKey = Secret.None
+        open()
+        assertFalse(draft.keyUnreadable)
+        assertTrue(draft.mayClose())
+        draft.apiKey = "new-key"
+        assertTrue(save())
+        assertEquals(listOf("key:new-key"), written)
+    }
+
+    @Test fun whenTheKeyCantBeSavedNothingIsLostInTheFields() {
+        open()
+        draft.apiKey = "new-key"
+        draft.model = "gemini-b"
+        keyWorks = false
+        assertFalse(save())
+        assertEquals("not half of it", listOf("key:new-key"), written)
+        assertTrue("the sheet is still open", draft.active)
+        assertEquals("new-key", draft.apiKey)
+        assertTrue("closing still asks", draft.changed)
+        keyWorks = true
+        assertTrue(save())
+        assertEquals(listOf("key:new-key", "key:new-key", "model:gemini-b"), written)
+    }
+
+    @Test fun whileClosingNothingIsSaved() {
+        open()
+        draft.apiKey = "thrown-away"
+        draft.end()
+        assertFalse(save())
+        assertEquals(emptyList<String>(), written)
+    }
+
+    @Test fun aTypedKeyOnlyCountsAsSavedOnceItIs() {
+        open()
+        assertTrue(draft.keySaved)
+        draft.apiKey = "new-key"
+        assertFalse(draft.keySaved)
+        keyWorks = false
+        save()
+        assertFalse(draft.keySaved)
+        keyWorks = true
+        save()
+        assertTrue(draft.keySaved)
+    }
+
+    // ── A saved key the phone can't read ────────────────────────────────────
+
+    private fun openUnreadable() {
+        savedKey = Secret.Unreadable
+        open()
+        assertTrue(draft.keyUnreadable)
+        assertEquals("", draft.apiKey)
+    }
+
+    @Test fun unreadableIsNoUnsavedChange() {
+        openUnreadable()
+        assertFalse(draft.changed)
+        assertTrue(draft.mayClose())
+        assertFalse(draft.asking)
+    }
+
+    @Test fun unreadableAndOnlyTheModelChangedLeavesTheKeyAlone() {
+        openUnreadable()
+        draft.model = "gemini-b"
+        assertTrue(save())
+        assertEquals(listOf("model:gemini-b"), written)
+    }
+
+    @Test fun unreadableAndTypedThenEmptiedLeavesTheKeyAlone() {
+        openUnreadable()
+        draft.apiKey = "new-key"
+        assertFalse(draft.mayClose())
+        draft.apiKey = " "
+        assertTrue(draft.mayClose())
+        assertTrue(save())
+        assertEquals(emptyList<String>(), written)
+    }
+
+    @Test fun unreadableAndANewKeyReplacesIt() {
+        openUnreadable()
+        draft.apiKey = "new-key"
+        assertTrue(save())
+        assertEquals(listOf("key:new-key"), written)
+    }
+
+    @Test fun openingAgainReadsAgain() {
+        openUnreadable()
+        draft.end()
+        savedKey = Secret.Value("test-key")
+        open()
+        assertFalse(draft.keyUnreadable)
+        assertEquals("test-key", draft.apiKey)
     }
 }

@@ -58,14 +58,15 @@ private val SUGGESTED_MODELS = listOf(
 /**
  * What's in the settings sheet ([SettingsSheetHost]): appearance, Gemini, backup and the video reader.
  * [modifier] makes it scroll; [viewport] is that scroll, for the Backup card. Messages show in
- * [snackbar]. The Gemini fields are in [draft]; Save keeps them and closes the sheet ([onDone]). While
- * [arriving], the sections rise in one after another and the color circles pop in ([sheetRise],
- * [sheetPop]).
+ * [snackbar]. The Gemini fields are in [draft]; Save writes what changed and closes the sheet ([onDone]),
+ * or says that it didn't work. While [arriving], the sections rise in one after another and the color
+ * circles pop in ([sheetRise], [sheetPop]). The key is in plain text while [keyVisibility] says so.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsContent(
     draft: SettingsDraft,
+    keyVisibility: KeyVisibility,
     onDone: () -> Unit,
     snackbar: SnackbarHostState,
     arriving: Boolean,
@@ -79,7 +80,6 @@ internal fun SettingsContent(
 
     val appColor by settings.appColor.collectAsState()
     val appMode by settings.appMode.collectAsState()
-    var showKey by remember { mutableStateOf(false) }
     var modelMenuOpen by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(SUGGESTED_MODELS) }
     var loadingModels by remember { mutableStateOf(false) }
@@ -115,14 +115,18 @@ internal fun SettingsContent(
                     if (it != draft.apiKey) { models = SUGGESTED_MODELS; modelStatus = null }
                     draft.apiKey = it
                 },
-                helper = if (draft.apiKey.isBlank()) "Add your Gemini API key to extract recipes."
-                else "Saved encrypted on this phone. Only sent to Google.",
+                helper = when {
+                    draft.apiKey.isNotBlank() && draft.keySaved -> "Saved encrypted on this phone. Only sent to Google."
+                    draft.apiKey.isNotBlank() -> "Not saved yet. Only sent to Google."
+                    draft.keyUnreadable -> "Couldn't read your saved key. Close and open the app to try again, or enter the key again."
+                    else -> "Add your Gemini API key to extract recipes."
+                },
                 placeholder = "AIza…",
                 isError = draft.apiKey.isBlank(),
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                visualTransformation = if (keyVisibility.visible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 trailingIcon = {
-                    CookTextButton(if (showKey) "Hide" else "Show", onClick = { showKey = !showKey })
+                    CookTextButton(if (keyVisibility.visible) "Hide" else "Show", onClick = keyVisibility::toggle)
                 },
             )
             LinkButton(
@@ -202,11 +206,13 @@ internal fun SettingsContent(
             MainButton(
                 "Save",
                 onClick = {
-                    // Not while the sheet is already sliding away: that would save what was just discarded.
-                    if (draft.active) {
-                        settings.geminiApiKey = draft.apiKey
-                        settings.geminiModel = draft.model
+                    if (draft.save(settings::saveGeminiKey) { settings.geminiModel = it }) {
                         onDone()
+                    } else if (draft.active) {
+                        scope.launch {
+                            snackbar.currentSnackbarData?.dismiss() // tapped again: say it again
+                            snackbar.showSnackbar("Couldn't save your key. Please try again.")
+                        }
                     }
                 },
             )

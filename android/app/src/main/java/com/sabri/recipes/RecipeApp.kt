@@ -37,7 +37,7 @@ class RecipeApp : Application() {
     private val uploadNote by lazy { UploadNote.on(this) }
     val gemini by lazy {
         GeminiClient(
-            apiKey = { settings.geminiApiKey },
+            apiKey = { settings.geminiKey },
             model = { settings.effectiveModel },
             // Google retired the model in use: keep the replacement, and tell the user once.
             onModelSwitched = { old, new ->
@@ -94,7 +94,7 @@ class RecipeApp : Application() {
             runCatching {
                 UploadCleanup(
                     note = uploadNote,
-                    hasKey = { settings.geminiApiKey.isNotBlank() },
+                    apiKey = { settings.geminiKey },
                     files = { gemini },
                     log = { Log.i("Gemini", it) },
                 ).run()
