@@ -37,11 +37,6 @@ class Settings(context: Context) {
         return true
     }
 
-    // Until the settings and the imports know about an unreadable key.
-    var geminiApiKey: String
-        get() = (geminiKey as? Secret.Value)?.text.orEmpty()
-        set(value) { saveGeminiKey(value) }
-
     /** Gemini model id, e.g. "gemini-3.5-flash-lite". Blank = [DEFAULT_MODEL]. */
     var geminiModel: String
         get() = prefs.getString("gemini_model", "") ?: ""

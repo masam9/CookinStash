@@ -1,5 +1,6 @@
 package com.sabri.recipes.data.remote
 
+import com.sabri.recipes.data.Secret
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -25,7 +26,7 @@ class UploadCleanupTest {
     private val now = Instant.parse("2026-12-23T12:00:00Z").toEpochMilli()
     private var stored: Long? = null
     private val note = UploadNote({ stored }, { stored = it })
-    private var key = "test-key"
+    private var key: Secret = Secret.Value("test-key")
     private val log = mutableListOf<String>()
 
     private val requests: MutableList<RecordedRequest> = CopyOnWriteArrayList()
@@ -52,7 +53,7 @@ class UploadCleanupTest {
 
     private fun clean() = runBlocking {
         val client = GeminiClient(apiKey = { key }, model = { "gemini-test" }, baseUrl = server.url("/"))
-        UploadCleanup(note, hasKey = { key.isNotBlank() }, files = { client }, now = { now }, log = { log += it }).run()
+        UploadCleanup(note, apiKey = { key }, files = { client }, now = { now }, log = { log += it }).run()
     }
 
     private fun deleted() = requests.filter { it.method == "DELETE" }.map { it.path }
@@ -91,11 +92,23 @@ class UploadCleanupTest {
     }
 
     @Test fun withoutAKeySendsNothingAndKeepsTheTime() {
-        key = ""
+        for (none in listOf(Secret.None, Secret.Unreadable)) {
+            key = none
+            stored = now - 2 * HOUR
+            clean()
+            assertEquals(0, requests.size)
+            assertEquals(now - 2 * HOUR, stored)
+        }
+    }
+
+    @Test fun aKeyThatCantBeReadHalfwayKeepsTheTime() {
         stored = now - 2 * HOUR
+        pages = mapOf(null to page(file("mine", 2 * HOUR)))
+        onList = { key = Secret.Unreadable }
         clean()
-        assertEquals(0, requests.size)
+        assertEquals(1, requests.size)
         assertEquals(now - 2 * HOUR, stored)
+        assertFalse(log.any { "test-key" in it })
     }
 
     // ── which files ────────────────────────────────────────────────────────────

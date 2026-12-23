@@ -2,6 +2,7 @@ package com.sabri.recipes.data.remote
 
 import android.util.Log
 import com.sabri.recipes.data.await
+import com.sabri.recipes.data.Secret
 import com.sabri.recipes.data.model.AppJson
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.IngredientDto
@@ -87,7 +88,7 @@ interface RecipeAi {
  * The key is only ever sent in the `x-goog-api-key` header and never logged.
  */
 class GeminiClient(
-    private val apiKey: () -> String,
+    private val apiKey: () -> Secret,
     private val model: () -> String,
     private val baseUrl: HttpUrl = "https://generativelanguage.googleapis.com/".toHttpUrl(),
     private val http: OkHttpClient = defaultHttpClient(),
@@ -349,10 +350,17 @@ class GeminiClient(
 
     // ── HTTP + errors ──────────────────────────────────────────────────────────
 
-    private fun requireKey(): String =
-        apiKey().filterNot { it.isWhitespace() }.ifEmpty {
-            throw ExtractException("no_api_key", "Add your Gemini API key in Settings.")
+    private fun requireKey(): String {
+        val key = when (val secret = apiKey()) {
+            is Secret.Value -> secret.text.filterNot { it.isWhitespace() }
+            Secret.None -> ""
+            Secret.Unreadable -> throw ExtractException(
+                "key_unreadable",
+                "Couldn't read your saved Gemini key. Try again, or enter it again in Settings.",
+            )
         }
+        return key.ifEmpty { throw ExtractException("no_api_key", "Add your Gemini API key in Settings.") }
+    }
 
     /** Google's answer: what I read from it, or the HTTP code and Google's error body. */
     private sealed interface Answer<out T> {

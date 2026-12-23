@@ -1,5 +1,6 @@
 package com.sabri.recipes.data.remote
 
+import com.sabri.recipes.data.Secret
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.SourceContent
 import kotlinx.coroutines.CompletableDeferred
@@ -77,7 +78,7 @@ class GeminiUploadTest {
     }
 
     private fun client(http: OkHttpClient = this.http, onUploadStarting: () -> Unit = {}) = GeminiClient(
-        apiKey = { "test-key" }, model = { "gemini-test" }, baseUrl = server.url("/"), http = http,
+        apiKey = { Secret.Value("test-key") }, model = { "gemini-test" }, baseUrl = server.url("/"), http = http,
         pollIntervalMs = 5, inlineMaxBytes = 1000, onUploadStarting = onUploadStarting,
     )
 

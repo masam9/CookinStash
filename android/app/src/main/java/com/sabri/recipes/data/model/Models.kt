@@ -42,8 +42,8 @@ data class RecipeDto(
 
 /**
  * Error shown to the user, with a machine [code] (same codes the old backend used, plus newer ones):
- * fetch_failed, no_recipe, no_recipe_in_text, text_too_long, no_api_key, bad_api_key, bad_model,
- * location_unsupported, busy, llm_error, network, unknown.
+ * fetch_failed, no_recipe, no_recipe_in_text, text_too_long, no_api_key, key_unreadable, bad_api_key,
+ * bad_model, location_unsupported, busy, llm_error, network, unknown.
  *
  * [message] is the short text for the user. [detail] is optional technical info for the "Details"
  * section, e.g. `HTTP 404 · NOT_FOUND · <Google's message>`.

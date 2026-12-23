@@ -1,6 +1,7 @@
 package com.sabri.recipes.data.remote
 
 import android.content.Context
+import com.sabri.recipes.data.Secret
 import com.sabri.recipes.data.model.ExtractException
 import kotlinx.coroutines.CancellationException
 
@@ -54,7 +55,7 @@ interface UploadedFiles {
  */
 class UploadCleanup(
     private val note: UploadNote,
-    private val hasKey: () -> Boolean,
+    private val apiKey: () -> Secret,
     private val files: () -> UploadedFiles,
     private val now: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit,
@@ -64,7 +65,7 @@ class UploadCleanup(
         val age = now() - seen
         if (age < HOUR_MS) return // that import may still be running; the next start looks again
         if (age > GOOGLE_KEEPS_MS) return note.forget(seen)
-        if (!hasKey()) return
+        if (apiKey() !is Secret.Value) return // none, or the phone can't read it right now
         try {
             if (deleteLeftovers(seen)) note.forget(seen)
         } catch (e: CancellationException) {
