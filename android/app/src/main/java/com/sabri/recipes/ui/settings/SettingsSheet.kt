@@ -211,7 +211,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
     val settings = appContainer().settings
     val draft: SettingsDraft = viewModel { SettingsDraft() }
 
-    fun startDraft() = draft.start { settings.geminiApiKey to settings.geminiModel }
+    fun startDraft() = draft.start { settings.geminiKey to settings.geminiModel }
 
     /** Every way to close the sheet by hand, except Save. Asks first when a typed key or model would be lost. */
     fun requestClose() {
