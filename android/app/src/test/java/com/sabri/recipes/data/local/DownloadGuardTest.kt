@@ -112,7 +112,7 @@ class DownloadGuardTest {
     }
 
     @Test fun joiningFragmentsMakesTheFolderSmallerForAMoment() = test {
-        // 60 KB per second, but at 2:00 the folder drops by 10 MB and needs over a minute to pass its old size.
+        // 200 KB per second, but from 2:00 to 2:30 the folder is 10 MB smaller.
         val d = FakeDownload(finishesAtMs = 4 * 60_000) { t ->
             val moved = t / 1000 * 200 * KB
             if (t in 120_000 until 150_000) moved - 10 * MB else moved

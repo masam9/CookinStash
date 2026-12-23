@@ -123,7 +123,8 @@ class GeminiClient(
         Log.i(TAG, "uploading video via Files API (${file.length() / 1024} KB)")
         val key = requireKey()
         withContext(Dispatchers.IO) { onUploadStarting() }
-        // Set on OkHttp's thread as soon as the answer is there, so a cancel right then still finds it.
+        // Set on OkHttp's thread as soon as the answer is read, before the import goes on. A cancel while
+        // it's still being read can miss it; UploadCleanup deletes that file at a later start.
         val name = AtomicReference<String?>()
         try {
             var f = upload(key, file, mime, onName = name::set)

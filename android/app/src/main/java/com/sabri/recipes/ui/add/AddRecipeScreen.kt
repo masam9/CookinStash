@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -476,7 +477,7 @@ private fun WorkingOnLink(sharedText: String, stage: ImportStage, saved: Boolean
  * The gap under the steps, with one more line in it when the first step takes long. The line fades in
  * while the rest moves down for it, and fades out while the gap closes: the same calm way as the error
  * card. The live region is on the gap, which is always there, so TalkBack reads the line once when it
- * appears.
+ * appears; while it leaves, the text has no semantics anymore, so it isn't read again.
  */
 @Composable
 private fun SlowLine(shown: Boolean) {
@@ -492,7 +493,8 @@ private fun SlowLine(shown: Boolean) {
         ) {
             Text(
                 "This is taking longer than usual. Slow internet can be the reason.",
-                Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                    .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
