@@ -39,6 +39,10 @@ interface RecipeDao {
     @Query("SELECT NOT EXISTS(SELECT 1 FROM recipes)")
     fun observeIsEmpty(): Flow<Boolean>
 
+    /** How many recipes there are (Home's title plays when there's a new one). */
+    @Query("SELECT COUNT(*) FROM recipes")
+    fun observeCount(): Flow<Int>
+
     /** Every recipe with its details, newest first (for the backup export). */
     @Transaction
     @Query("SELECT * FROM recipes ORDER BY createdAt DESC")

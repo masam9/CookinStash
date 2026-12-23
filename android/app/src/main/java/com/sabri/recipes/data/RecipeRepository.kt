@@ -27,6 +27,8 @@ class RecipeRepository(
     fun observeRecipes(categoryId: Long?, query: String): Flow<List<RecipeWithDetails>> =
         recipes.observeRecipes(categoryId, query.trim())
 
+    fun observeRecipeCount(): Flow<Int> = recipes.observeCount()
+
     fun observeRecipe(id: Long): Flow<RecipeWithDetails?> = recipes.observeRecipe(id)
     suspend fun getRecipe(id: Long): RecipeWithDetails? = recipes.getRecipe(id)
     fun observeCategories(): Flow<List<CategoryEntity>> = categories.observeAll()

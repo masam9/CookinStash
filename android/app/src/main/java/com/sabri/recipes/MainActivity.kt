@@ -40,6 +40,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
+        // Android brings the app back where I was, maybe on a recipe: that isn't a start, so Home's
+        // title doesn't fall in later when I go back.
+        else (application as RecipeApp).homeTitle.skipStart()
         val settings = (application as RecipeApp).settings
         setContent {
             val color by settings.appColor.collectAsState()
@@ -94,6 +97,8 @@ class MainActivity : ComponentActivity() {
             recipeId > 0 -> launch.value = LaunchRequest.OpenRecipe(recipeId)
             prefill != null -> launch.value = LaunchRequest.PrefillLink(prefill)
         }
+        // Home isn't what I opened the app for: its title doesn't fall in later either.
+        if (launch.value != null) (application as RecipeApp).homeTitle.skipStart()
     }
 
     /** Android 13+: ask at the first share, so "Recipe ready" can reach the user after they leave the app. */
