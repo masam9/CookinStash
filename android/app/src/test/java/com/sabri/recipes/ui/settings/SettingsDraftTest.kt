@@ -180,6 +180,19 @@ class SettingsDraftTest {
         assertEquals(emptyList<String>(), written)
     }
 
+    @Test fun aTypedKeyOnlyCountsAsSavedOnceItIs() {
+        open()
+        assertTrue(draft.keySaved)
+        draft.apiKey = "new-key"
+        assertFalse(draft.keySaved)
+        keyWorks = false
+        save()
+        assertFalse(draft.keySaved)
+        keyWorks = true
+        save()
+        assertTrue(draft.keySaved)
+    }
+
     // ── A saved key the phone can't read ────────────────────────────────────
 
     private fun openUnreadable() {

@@ -1,6 +1,8 @@
 package com.sabri.recipes.ui.settings
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import com.sabri.recipes.data.Secret
 import com.sabri.recipes.domain.GeminiFields
@@ -17,7 +19,7 @@ class SettingsDraft : ViewModel() {
     private val modelId = mutableStateOf("")
     private val question = mutableStateOf(false)
     private val unreadable = mutableStateOf(false)
-    private var savedKey = ""
+    private var savedKey by mutableStateOf("")
     private var savedModel = ""
 
     /** From [start] to [end]: the sheet is open. */
@@ -41,6 +43,9 @@ class SettingsDraft : ViewModel() {
      * doesn't mean "no key": as long as nothing is typed, the saved one stays as it is.
      */
     val keyUnreadable: Boolean get() = unreadable.value
+
+    /** What's in the key field is what's saved. */
+    val keySaved: Boolean get() = GeminiFields.cleanKey(apiKey) == savedKey
 
     /** "Discard changes?" is showing. */
     val asking: Boolean get() = question.value

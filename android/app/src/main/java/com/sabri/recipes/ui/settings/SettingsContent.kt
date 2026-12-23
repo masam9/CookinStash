@@ -116,7 +116,8 @@ internal fun SettingsContent(
                     draft.apiKey = it
                 },
                 helper = when {
-                    draft.apiKey.isNotBlank() -> "Saved encrypted on this phone. Only sent to Google."
+                    draft.apiKey.isNotBlank() && draft.keySaved -> "Saved encrypted on this phone. Only sent to Google."
+                    draft.apiKey.isNotBlank() -> "Not saved yet. Only sent to Google."
                     draft.keyUnreadable -> "Couldn't read your saved key. Close and open the app to try again, or enter the key again."
                     else -> "Add your Gemini API key to extract recipes."
                 },
