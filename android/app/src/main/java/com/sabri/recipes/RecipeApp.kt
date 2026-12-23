@@ -16,6 +16,7 @@ import com.sabri.recipes.data.local.YtDlp
 import com.sabri.recipes.data.remote.GeminiClient
 import com.sabri.recipes.data.remote.UploadCleanup
 import com.sabri.recipes.data.remote.UploadNote
+import com.sabri.recipes.ui.home.HomeTitleMemory
 import com.sabri.recipes.work.Notifications
 import com.sabri.recipes.work.PictureSyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +53,8 @@ class RecipeApp : Application() {
     val repository by lazy { RecipeRepository(database, extractor, pictures, CheckedIngredients(this)) }
     /** Export and import of the backup file (see BackupController). */
     val backup by lazy { BackupController(this, database, pictures, appScope) }
+    /** What Home's title remembers while the app runs. */
+    internal val homeTitle = HomeTitleMemory()
 
     @Volatile private var startedActivities = 0
 

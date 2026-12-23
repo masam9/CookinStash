@@ -134,7 +134,7 @@ internal fun RecipeTin(scene: TinScene, covers: List<BackupCover>, modifier: Mod
                     return@launch
                 }
                 launch { lid.animateTo(1f, Motion.tween(Motion.TinLidOpen, Motion.Exit)) }
-                lidInside.animateTo(1f, Motion.tween(Motion.TinLidInside, Motion.TinSpring, Motion.TinLidOpen))
+                lidInside.animateTo(1f, Motion.tween(Motion.TinLidInside, Motion.SmallSpring, Motion.TinLidOpen))
             } else {
                 // Shut only once every card that's going in is in.
                 cards.flying().joinAll()

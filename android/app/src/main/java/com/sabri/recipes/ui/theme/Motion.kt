@@ -73,6 +73,9 @@ object Motion {
      */
     val Gentle = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
+    /** A small spring in a fixed time: overshoots a little, then settles. The tin lid's inside, the letters of Home's title. */
+    val SmallSpring = CubicBezierEasing(0.22f, 1.28f, 0.42f, 1f)
+
     /** One slow shape change of the egg while the app waits (a loop, so it may be longer than [Screen]). */
     const val Wobble = 1600
 
@@ -174,11 +177,8 @@ object Motion {
     /** Opening the tin: the shut lid tips away, with the [Exit] easing… */
     const val TinLidOpen = 170
 
-    /** …and then its inside rises behind the recipes, with [TinSpring]. Shutting, the lid comes down with [pop]. */
+    /** …and then its inside rises behind the recipes, with [SmallSpring]. Shutting, the lid comes down with [pop]. */
     const val TinLidInside = 340
-
-    /** A small spring in a fixed time: overshoots a little, then settles. The lid's inside rising. */
-    val TinSpring = CubicBezierEasing(0.22f, 1.28f, 0.42f, 1f)
 
     /** A recipe going into the tin: first sideways over the opening, with the [Enter] easing… */
     const val TinOver = 260
@@ -212,6 +212,100 @@ object Motion {
 
     /** How high the tin hops when the backup is saved: the egg's hop ([Short] up with [Exit], down with [pop]). */
     const val TinHopDp = 12
+
+    // Home's title (HomeTitle in ui/home): the letters change when a category is picked, and the little
+    // egg yolk behind them hops, jumps, falls in and rolls. It only moves when something happens. The
+    // moments within a yolk's movement (squash, top, landing) are in HomeTitleMotion.
+
+    /** An old letter leaving: up, squashed and fading, with the [Exit] easing… */
+    const val TitleLetterOut = 160
+
+    /** …each next one this much later… */
+    const val TitleLetterOutStep = 14
+
+    /** …up this far, in dp… */
+    const val TitleLetterOutDp = 14
+
+    /** …squashed to this part of its height. */
+    const val TitleLetterOutTall = 0.34f
+
+    /** A new letter arriving: up from below while fading in, with [SmallSpring]… */
+    const val TitleLetterIn = 380
+
+    /** …the first one this long after the tap… */
+    const val TitleLetterInStart = 120
+
+    /** …each next one this much later… */
+    const val TitleLetterInStep = 26
+
+    /** …from this far below, in dp… */
+    const val TitleLetterInDp = 14
+
+    /** …and from this part of its height. */
+    const val TitleLetterInTall = 0.2f
+
+    /** At most this many letters move one after another; the rest go together with the last of them. */
+    const val TitleLetters = 8
+
+    /** The yolk moving to the end of the new word, with the [Enter] easing… */
+    const val YolkMove = 420
+
+    /** …starting this long after the tap. */
+    const val YolkMoveDelay = 60
+
+    /** The yolk's hop when a category is picked… */
+    const val YolkHop = 560
+
+    /** …this high, in dp. */
+    const val YolkHopDp = 26
+
+    /** The yolk's jump for a new recipe… */
+    const val YolkJump = 640
+
+    /** …this high, in dp… */
+    const val YolkJumpDp = 38
+
+    /** …and the small hop right after it (also when there's no room to roll)… */
+    const val YolkSmallHop = 380
+
+    /** …this high, in dp. */
+    const val YolkSmallHopDp = 12
+
+    /** The app starts: the yolk falls in and bounces once, all in this time… */
+    const val YolkFall = 820
+
+    /** …starting this long after the letters… */
+    const val YolkFallDelay = 330
+
+    /** …from this far above the title, in dp… */
+    const val YolkFallDp = 80
+
+    /** …and the bounce is this high, in dp. */
+    const val YolkBounceDp = 14
+
+    /** Tapping the yolk: it rolls to the right and back… */
+    const val YolkRoll = 900
+
+    /** …this far, in dp… */
+    const val YolkRollDp = 26
+
+    /** …and this far past its place on the way back, in dp… */
+    const val YolkRollBackDp = 3
+
+    /** …but only with this much room to its right, in dp. */
+    const val YolkRollRoomDp = 30
+
+    /** The yolk at its flattest, on landing: this much wider… */
+    const val YolkWide = 1.4f
+
+    /** …and this part of its height. Its bottom stays on the ground. */
+    const val YolkFlat = 0.6f
+
+    /** The yolk going up: fast at first, slow at the top. It comes down with [Fall]. */
+    val Toss = CubicBezierEasing(0.15f, 0.6f, 0.4f, 1f)
+
+    /** The yolk giving way on the ground and springing back round, and slowing down while it rolls. */
+    val Settle = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
     /** Items arriving one after another: this much later per item… */
     const val StaggerMillis = 25

@@ -119,6 +119,10 @@ class SettingsSheetState(open: Boolean = false) {
     var backupRequested by mutableStateOf(false)
         private set
 
+    /** The sheet is on screen: open, or still sliding away. */
+    var onScreen by mutableStateOf(open)
+        internal set
+
     fun open() {
         isOpen = true
     }
@@ -225,6 +229,7 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
             if (state.isOpen) startDraft() // the app was killed with the sheet open
             mutableStateOf(state.isOpen)
         }
+        LaunchedEffect(shown) { state.onScreen = shown }
         val running = remember { arrayOfNulls<Job>(1) }
         val maxOver = with(density) { SettingsSheetMotion.OverDragMaxDp.dp.toPx() }
 

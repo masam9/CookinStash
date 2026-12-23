@@ -12,4 +12,12 @@ internal object HomePin {
      */
     fun isPinned(chipsTop: Int?, chipsAboveScreen: Boolean, statusBarHeight: Int): Boolean =
         chipsAboveScreen || (chipsTop != null && chipsTop <= statusBarHeight)
+
+    /**
+     * True while any of Home's title is on screen below the status bar. [headerTop] is the header's
+     * top edge in the list's coordinates, null when it isn't on screen; the title ends [titleBottom]
+     * below that.
+     */
+    fun titleVisible(headerTop: Int?, titleBottom: Int, statusBarHeight: Int): Boolean =
+        headerTop != null && headerTop + titleBottom > statusBarHeight
 }

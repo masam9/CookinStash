@@ -386,9 +386,9 @@ class MotionTest {
 
     @Test
     fun theLidsInsideRisesWithASmallSpring() {
-        val most = (0..100).maxOf { Motion.TinSpring.transform(it / 100f) }
+        val most = (0..100).maxOf { Motion.SmallSpring.transform(it / 100f) }
         assertTrue("$most", most > 1f && most < 1.05f)
-        assertEquals(1f, Motion.TinSpring.transform(1f), 0.001f)
+        assertEquals(1f, Motion.SmallSpring.transform(1f), 0.001f)
         assertTrue(Motion.TinLidOpen < Motion.TinLidInside)
     }
 

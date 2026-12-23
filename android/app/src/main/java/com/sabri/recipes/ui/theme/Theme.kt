@@ -47,7 +47,7 @@ private fun body(size: Int, lineHeight: Int, weight: FontWeight = FontWeight.Nor
 
 /**
  * Every text size of the app, defined once:
- * - displaySmall: "My recipes" · headlineLarge: recipe title · headlineMedium: empty-state and
+ * - displaySmall: Home's title · headlineLarge: recipe title · headlineMedium: empty-state and
  *   loading headline · headlineSmall: top bar and dialog titles
  * - titleLarge: big card title · titleMedium: section headings · titleSmall: compact card title
  * - bodyLarge: body, fields, list rows · bodyMedium: secondary text · bodySmall: helper text

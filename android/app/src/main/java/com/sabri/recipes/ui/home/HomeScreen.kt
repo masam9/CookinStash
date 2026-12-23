@@ -118,12 +118,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sabri.recipes.R
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.RecipeWithDetails
+import com.sabri.recipes.domain.CategoryName
 import com.sabri.recipes.domain.RecipeSummary
 import com.sabri.recipes.ui.Leaving
 import com.sabri.recipes.ui.LocalScreenScope
@@ -166,27 +170,57 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class HomeViewModel(repo: RecipeRepository) : ViewModel() {
+internal class HomeViewModel(repo: RecipeRepository, title: HomeTitleMemory) : ViewModel() {
     val query = MutableStateFlow("")
-    val selectedCategory = MutableStateFlow<Long?>(null)
 
+    private val selected = MutableStateFlow<Long?>(null)
+    val selectedCategory: StateFlow<Long?> = selected
+
+    /** The categories there are; null while they load. */
+    private var existing: Set<Long>? = null
+
+    // The selected category was deleted: back to All, before Home sees the new categories.
     val categories = repo.observeCategories()
+        .onEach { list ->
+            existing = list.mapTo(HashSet()) { it.id }
+            select(selected.value)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val recipes = combine(query, selectedCategory) { q, c -> q to c }
-        .flatMapLatest { (q, c) -> repo.observeRecipes(c, q) }
+    /** The list, with what it was loaded for: right after a tap it's still the old one. */
+    val recipes = combine(query, selected) { q, c -> q to c }
+        .flatMapLatest { (q, c) -> repo.observeRecipes(c, q).map { HomeList(c, q, it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** How many recipes there are, whatever is selected or searched: only to notice a new one. */
+    val total = repo.observeRecipeCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    init {
+        viewModelScope.launch { title.appStartedWith(repo.observeRecipeCount().first()) }
+    }
+
+    /** Selects a category (null = All). One that's just been deleted is All too. */
+    fun select(category: Long?) {
+        selected.value = HomeSelection.stillThere(category, existing)
+    }
 }
+
+/** Home's [recipes], loaded for [category] (null = All) and what's typed in the search. */
+internal data class HomeList(val category: Long?, val query: String, val recipes: List<RecipeWithDetails>)
 
 private val SidePadding = 20.dp
 
@@ -221,11 +255,12 @@ fun HomeScreen(
     onSettings: () -> Unit,
 ) {
     val app = appContainer()
-    val vm: HomeViewModel = viewModel { HomeViewModel(app.repository) }
+    val vm: HomeViewModel = viewModel { HomeViewModel(app.repository, app.homeTitle) }
     val query by vm.query.collectAsState()
     val selected by vm.selectedCategory.collectAsState()
     val categories by vm.categories.collectAsState()
-    val recipes by vm.recipes.collectAsState()
+    val loaded by vm.recipes.collectAsState()
+    val total by vm.total.collectAsState()
     val compact by app.settings.homeCompact.collectAsState()
     val modelNotice by app.settings.modelSwitchNotice.collectAsState()
     val savedPictures by app.pictures.saved.collectAsState()
@@ -233,9 +268,11 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    val list = recipes
-    // Nothing saved at all (not just nothing matching the search or filter).
-    val libraryEmpty = list != null && list.isEmpty() && query.isEmpty() && selected == null
+    val list = loaded?.recipes
+    // Nothing saved at all (not just nothing matching the search or filter). Going back to All from an
+    // empty category, the list is still that category's for a moment.
+    val libraryEmpty = list != null && list.isEmpty() && query.isEmpty() && selected == null &&
+        loaded?.category == null && loaded?.query.isNullOrEmpty()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // While searching, the keyboard covers the bottom: the results can still scroll above it and the bar.
     val keyboardInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
@@ -344,7 +381,7 @@ fun HomeScreen(
     fun filter(category: Long?) {
         if (category == selected) return
         if (!Motion.extras(reduce)) {
-            vm.selectedCategory.value = category
+            vm.select(category)
             return
         }
         val direction = Motion.slideDirection(chipIndex(selected), chipIndex(category))
@@ -360,13 +397,13 @@ fun HomeScreen(
                 val cards = grid.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.startsWith("$generation:") == true }
                 val bands = CategorySwitch.bands(cards.map { it.offset.y to it.size.height })
                 if (!crossfade.capture(chipsBottom(), bands)) {
-                    vm.selectedCategory.value = category
+                    vm.select(category)
                     return@launch
                 }
                 hideCards = true
                 enterDirection = direction
                 switchClock.start()
-                vm.selectedCategory.value = category
+                vm.select(category)
                 val leaving = launch { crossfade.slideOut(direction, shift) }
                 // Wait for the new result (a database query).
                 val newList = withTimeoutOrNull(Motion.Screen.toLong()) { vm.recipes.drop(1).first() }
@@ -376,7 +413,7 @@ fun HomeScreen(
                 val pictureHeight = with(density) { (if (compact) CompactPictureHeight else CardPictureHeight).roundToPx() }
                 val untilFirstRow = CategorySwitch.newStart(0) - switchClock.elapsed()
                 if (newList != null && pictureWidth > 0 && untilFirstRow > 0) {
-                    val models = newList.take(PreloadRows * (if (compact) 2 else 1)).mapNotNull {
+                    val models = newList.recipes.take(PreloadRows * (if (compact) 2 else 1)).mapNotNull {
                         app.pictures.pictureModel(it.recipe.id, it.recipe.thumbnailUrl, savedPictures)
                     }
                     withTimeoutOrNull(untilFirstRow.toLong()) { preloadRecipePictures(app, models, pictureWidth, pictureHeight) }
@@ -425,6 +462,25 @@ fun HomeScreen(
         if (homeTransition?.currentState == EnterExitState.Visible && homeTransition.targetState == EnterExitState.Visible) opened = null
     }
 
+    // The title lives here, not in the list's header, which is thrown away when it scrolls off.
+    val title = HomeTitleText.title(selected, categories.map { CategoryName(it.id, it.name) }).orEmpty()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val fullyVisible = lifecycle.isAtLeast(Lifecycle.State.RESUMED) &&
+        homeTransition?.let { it.currentState == EnterExitState.Visible && it.targetState == EnterExitState.Visible } != false &&
+        !settingsOpen && settingsSheet?.onScreen != true && cards?.open == null && cards?.shown == null
+    val titleState = rememberHomeTitle(
+        memory = app.homeTitle,
+        title = title,
+        loaded = list != null,
+        total = total,
+        searching = barMode == BottomBarLayout.Mode.SEARCH || query.isNotBlank(),
+        fullyVisible = fullyVisible,
+        titleVisible = { titleBottom ->
+            val header = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "header" }
+            HomePin.titleVisible(header?.offset?.y, titleBottom, statusBarHeight)
+        },
+    )
+
     val chipLabels = categories.map { it.id to "${it.emoji} ${it.name}".trim() }
 
     Scaffold(
@@ -443,7 +499,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 fullWidth("header") {
-                    Header()
+                    HomeTitle(titleState, title)
                 }
                 notice?.let { text ->
                     fullWidth("notice") {
@@ -607,19 +663,6 @@ private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit
             content()
         }
     }
-}
-
-/**
- * "My recipes". Search, the view switch and settings are in the bar at the bottom; the category
- * button is at the end of the chip row.
- */
-@Composable
-private fun Header() {
-    Text(
-        "My recipes",
-        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp),
-        style = MaterialTheme.typography.displaySmall,
-    )
 }
 
 /**

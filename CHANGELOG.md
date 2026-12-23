@@ -7,9 +7,11 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ### Added
 - Export all your recipes, categories and pictures into one backup file, and import them again, for example on a new phone
+- The title on Home shows the category you picked
 
 ### Changed
 - When a video takes long to load, the app now tells you that slow internet can be the reason
+- "My recipes" is now "My stash", and its full stop is a little egg yolk that hops when you add a recipe
 
 ### Fixed
 - Links from sites that only look like YouTube, TikTok or Instagram are no longer treated as the real ones
@@ -17,6 +19,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - If an import is interrupted, the uploaded video is deleted from Google the next time the app cleans up, instead of staying there for up to two days
 - Videos left over from interrupted imports no longer take up space on your phone
 - Closing the settings with a Gemini key or model you haven't saved now asks before throwing it away, and turning the phone keeps what you typed
+- Deleting the category you're looking at now shows all your recipes again instead of an empty list
 
 ## [0.8.2] - 2026-12-21
 
