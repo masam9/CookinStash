@@ -9,24 +9,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.File
-import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * The recipe pictures kept on the phone: one file per recipe, named after its id (`pictures/42`),
@@ -254,21 +247,6 @@ class PictureStore(
          */
         internal fun fileUri(file: File): String = "file://" + file.absolutePath
     }
-}
-
-/**
- * Runs the call and hands the response to [block] on OkHttp's thread. Cancelling the coroutine
- * cancels the call, which also stops a body that's still being read.
- */
-private suspend fun <T> Call.await(block: (Response) -> T): T = suspendCancellableCoroutine { cont ->
-    cont.invokeOnCancellation { cancel() }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
-        override fun onResponse(call: Call, response: Response) {
-            val result = runCatching { response.use(block) }
-            result.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
-        }
-    })
 }
 
 /** Recognizes picture files by their first bytes, so an error page is never kept as a picture. */

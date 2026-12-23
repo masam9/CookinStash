@@ -1,6 +1,7 @@
 package com.sabri.recipes.data.remote
 
 import android.util.Log
+import com.sabri.recipes.data.await
 import com.sabri.recipes.data.model.AppJson
 import com.sabri.recipes.data.model.ExtractException
 import com.sabri.recipes.data.model.IngredientDto
@@ -26,6 +27,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType
@@ -41,8 +43,10 @@ import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.io.OutputStream
+import java.time.OffsetDateTime
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** What the model returns (port of `ExtractedRecipe` in the old backend's schemas.py). */
 @Serializable
@@ -94,7 +98,9 @@ class GeminiClient(
     private val onModelSwitched: (old: String, new: String) -> Unit = { _, _ -> },
     /** Waits before trying a busy request again (see [BusyRetry]); the tests record it instead. */
     private val retryWait: suspend (Long) -> Unit = { delay(it) },
-) : RecipeAi {
+    /** Called on an IO thread right before a big video is uploaded, for [UploadCleanup]. */
+    private val onUploadStarting: () -> Unit = {},
+) : RecipeAi, UploadedFiles {
 
     /**
      * Always the first call of an extraction, so this is where a retired model is noticed and
@@ -116,10 +122,11 @@ class GeminiClient(
         }
         Log.i(TAG, "uploading video via Files API (${file.length() / 1024} KB)")
         val key = requireKey()
-        var name: String? = null
+        withContext(Dispatchers.IO) { onUploadStarting() }
+        // Set on OkHttp's thread as soon as the answer is there, so a cancel right then still finds it.
+        val name = AtomicReference<String?>()
         try {
-            var f = upload(key, file, mime)
-            name = f.name
+            var f = upload(key, file, mime, onName = name::set)
             val deadline = System.currentTimeMillis() + processingTimeoutMs
             while (f.state == "PROCESSING") {
                 if (System.currentTimeMillis() > deadline) {
@@ -138,7 +145,7 @@ class GeminiClient(
             return generate(listOf(video, textPart(contextText(src))))
         } finally {
             // Always remove the uploaded copy, even when the extraction was cancelled.
-            name?.let { n -> withContext(NonCancellable) { runCatching { deleteFile(key, n) } } }
+            name.get()?.let { n -> withContext(NonCancellable) { runCatching { deleteFile(key, n) } } }
         }
     }
 
@@ -222,12 +229,10 @@ class GeminiClient(
             // A fresh body for every attempt; InlineVideoBody reads the video file again when it's sent.
             val requestBody = if (inline == null) json.toRequestBody(JSON) else InlineVideoBody(json, inline.first, inline.second)
             val request = Request.Builder().url(url).header("x-goog-api-key", key).post(requestBody).build()
-            val response = execute(request)
-            if (response.isSuccessful) {
-                val text = response.use { resp -> resp.body?.string().orEmpty() }
-                return parseRecipe(text)
+            val failed = when (val answer = execute(request) { it.text() }) {
+                is Answer.Ok -> return parseRecipe(answer.value)
+                is Answer.Failed -> answer
             }
-            val failed = failure(response)
             val wait = BusyRetry.waitBeforeRetry(failed.code, failed.body, attempt + 1)
                 ?: throw mapError(failed.code, failed.body, modelName)
             attempt++
@@ -271,7 +276,8 @@ class GeminiClient(
     @Serializable
     private data class UploadResponse(val file: GeminiFile)
 
-    private suspend fun upload(key: String, file: File, mime: String): GeminiFile {
+    /** [onName] gets the file's name at Google as early as possible, on OkHttp's thread. */
+    private suspend fun upload(key: String, file: File, mime: String, onName: (String) -> Unit): GeminiFile {
         val start = Request.Builder()
             .url(baseUrl.newBuilder().addPathSegments("upload/v1beta/files").build())
             .header("x-goog-api-key", key)
@@ -279,9 +285,9 @@ class GeminiClient(
             .header("X-Goog-Upload-Command", "start")
             .header("X-Goog-Upload-Header-Content-Length", file.length().toString())
             .header("X-Goog-Upload-Header-Content-Type", mime)
-            .post("""{"file": {"display_name": "recipe-video"}}""".toRequestBody(JSON))
+            .post("""{"file": {"display_name": "${UploadCleanup.UPLOAD_NAME}"}}""".toRequestBody(JSON))
             .build()
-        val uploadUrl = call(start).use { it.header("X-Goog-Upload-URL") }
+        val uploadUrl = call(start) { it.header("X-Goog-Upload-URL") }
             ?: throw ExtractException("llm_error", "Video upload failed (no upload URL).")
         val send = Request.Builder()
             .url(uploadUrl)
@@ -290,15 +296,20 @@ class GeminiClient(
             .header("X-Goog-Upload-Command", "upload, finalize")
             .post(file.asRequestBody(mime.toMediaType()))
             .build()
-        val text = call(send).use { it.body?.string().orEmpty() }
+        // The name is read on its own, so the file can be deleted even if the rest makes no sense.
+        val text = call(send) { response -> response.text().also { text -> uploadedName(text)?.let(onName) } }
         return runCatching { AppJson.decodeFromString(UploadResponse.serializer(), text).file }.getOrElse {
             throw ExtractException("llm_error", "Video upload failed (unexpected answer).")
         }
     }
 
+    private fun uploadedName(answer: String): String? = runCatching {
+        ((AppJson.parseToJsonElement(answer).jsonObject["file"] as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
+    }.getOrNull()
+
     private suspend fun getFile(key: String, name: String): GeminiFile {
         val req = Request.Builder().url(fileUrl(name)).header("x-goog-api-key", key).get().build()
-        val text = call(req).use { it.body?.string().orEmpty() }
+        val text = call(req) { it.text() }
         return runCatching { AppJson.decodeFromString(GeminiFile.serializer(), text) }.getOrElse {
             throw ExtractException("llm_error", "Couldn't check the uploaded video.")
         }
@@ -306,8 +317,31 @@ class GeminiClient(
 
     private suspend fun deleteFile(key: String, name: String) {
         val req = Request.Builder().url(fileUrl(name)).header("x-goog-api-key", key).delete().build()
-        call(req).close()
+        call(req) { }
     }
+
+    @Serializable
+    private data class ListedFile(val name: String? = null, val displayName: String? = null, val createTime: String? = null)
+
+    @Serializable
+    private data class ListResponse(val files: List<ListedFile> = emptyList(), val nextPageToken: String? = null)
+
+    /** `GET v1beta/files`: the files behind this key, up to 100 per page. */
+    override suspend fun uploadedFiles(pageToken: String?): UploadedFilesPage {
+        val url = baseUrl.newBuilder().addPathSegments("v1beta/files").addQueryParameter("pageSize", "100")
+        if (pageToken != null) url.addQueryParameter("pageToken", pageToken)
+        val text = call(Request.Builder().url(url.build()).header("x-goog-api-key", requireKey()).get().build()) { it.text() }
+        val list = runCatching { AppJson.decodeFromString(ListResponse.serializer(), text) }.getOrElse {
+            throw ExtractException("llm_error", "Couldn't list the uploaded files.")
+        }
+        val files = list.files.mapNotNull { f ->
+            val created = f.createTime?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+            f.name?.takeIf { it.startsWith("files/") }?.let { UploadedFile(it, f.displayName, created) }
+        }
+        return UploadedFilesPage(files, list.nextPageToken?.ifEmpty { null })
+    }
+
+    override suspend fun deleteUploadedFile(name: String) = deleteFile(requireKey(), name)
 
     /** `files/abc123` → https://…/v1beta/files/abc123 */
     private fun fileUrl(name: String) = baseUrl.newBuilder().addPathSegment("v1beta").addPathSegments(name).build()
@@ -319,21 +353,31 @@ class GeminiClient(
             throw ExtractException("no_api_key", "Add your Gemini API key in Settings.")
         }
 
-    /** Executes [request] and returns the successful response, or throws a mapped [ExtractException]. */
-    private suspend fun call(request: Request, modelName: String = model()): Response {
-        val response = execute(request)
-        if (response.isSuccessful) return response
-        val failed = failure(response)
-        throw mapError(failed.code, failed.body, modelName)
+    /** Google's answer: what I read from it, or the HTTP code and Google's error body. */
+    private sealed interface Answer<out T> {
+        class Ok<T>(val value: T) : Answer<T>
+        class Failed(val code: Int, val body: String) : Answer<Nothing>
     }
 
-    /** A failed answer: its HTTP code and Google's error body. */
-    private class Failed(val code: Int, val body: String)
+    private fun Response.text(): String = body?.string().orEmpty()
 
-    /** Executes [request] and returns the response, successful or not. A network error throws a mapped [ExtractException]. */
-    private suspend fun execute(request: Request): Response {
-        return try {
-            withContext(Dispatchers.IO) { http.newCall(request).execute() }
+    /** [execute], but a failed answer throws a mapped [ExtractException]. */
+    private suspend fun <T> call(request: Request, modelName: String = model(), read: (Response) -> T): T =
+        when (val answer = execute(request, read)) {
+            is Answer.Ok -> answer.value
+            is Answer.Failed -> throw mapError(answer.code, answer.body, modelName)
+        }
+
+    /**
+     * Executes [request]. [read] takes what's needed out of a successful answer (on OkHttp's thread);
+     * afterwards the response is closed, whatever happens. A network error throws a mapped
+     * [ExtractException]. Cancelling the coroutine stops the request at once.
+     */
+    private suspend fun <T> execute(request: Request, read: (Response) -> T): Answer<T> {
+        val answer = try {
+            http.newCall(request).await { response ->
+                if (response.isSuccessful) Answer.Ok(read(response)) else Answer.Failed(response.code, response.text())
+            }
         } catch (e: IOException) {
             // The exception text names the host at most; the key is only in a header and never in it.
             val detail = listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": ")
@@ -345,15 +389,12 @@ class GeminiClient(
                 ExtractException("network", "Can't reach Gemini. Check your internet connection.", detail)
             }
         }
-    }
-
-    /** Reads and logs a failed [response]. */
-    private fun failure(response: Response): Failed {
-        val body = response.use { it.body?.string().orEmpty() }
-        // Only Google's answer is logged: never the key, the request headers or the request body.
-        val (status, message) = googleError(body)
-        Log.w(TAG, "HTTP ${response.code} ${status.ifEmpty { "-" }}: ${message.ifEmpty { "(no message)" }}")
-        return Failed(response.code, body)
+        if (answer is Answer.Failed) {
+            // Only Google's answer is logged: never the key, the request headers or the request body.
+            val (status, message) = googleError(answer.body)
+            Log.w(TAG, "HTTP ${answer.code} ${status.ifEmpty { "-" }}: ${message.ifEmpty { "(no message)" }}")
+        }
+        return answer
     }
 
     companion object {
@@ -383,6 +424,8 @@ class GeminiClient(
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS) // uploads
+            // OkHttp's own limit for one host is 5: a few hanging imports would hold up all the others.
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = maxRequests })
             .build()
 
         private fun textPart(text: String) = buildJsonObject { put("text", text) }
