@@ -27,14 +27,14 @@ class Settings(context: Context) {
 
     /** Your own Gemini API key, encrypted with the Android Keystore. Needed for every extraction. */
     val geminiKey: Secret
-        get() = if (prefs.contains(GEMINI_KEY)) Secret.Unreadable else secrets.get(GEMINI_KEY)
+        get() = prefs.getString(GEMINI_KEY, null)?.let { Secret.Value(GeminiFields.cleanKey(it)) } // couldn't be moved yet
+            ?: secrets.get(GEMINI_KEY)
 
     /** Saves the key; an empty one deletes it. False: that didn't work, and the old key is still there. */
     fun saveGeminiKey(typed: String): Boolean {
         if (!secrets.put(GEMINI_KEY, GeminiFields.cleanKey(typed))) return false
         // One from an earlier build that couldn't be moved must not come back over this one.
-        if (prefs.contains(GEMINI_KEY)) prefs.edit().remove(GEMINI_KEY).commit()
-        return true
+        return !prefs.contains(GEMINI_KEY) || prefs.edit().remove(GEMINI_KEY).commit()
     }
 
     /** Gemini model id, e.g. "gemini-3.5-flash-lite". Blank = [DEFAULT_MODEL]. */

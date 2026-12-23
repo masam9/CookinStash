@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sabri.recipes.R
 import com.sabri.recipes.ui.appContainer
@@ -228,10 +229,14 @@ fun SettingsSheetHost(state: SettingsSheetState, content: @Composable () -> Unit
         }
     }
     val reveal = LocalThemeReveal.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(keyVisibility, keyVisibility.wanted) {
         keyVisibility.follow(
             frame = { withFrameNanos { } },
-            pictureGone = { snapshotFlow { reveal?.snapshot }.first { it == null } },
+            settled = {
+                snapshotFlow { reveal?.snapshot }.first { it == null }
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            },
         )
     }
     // The app goes to the background: when I come back, I have to tap Show again.

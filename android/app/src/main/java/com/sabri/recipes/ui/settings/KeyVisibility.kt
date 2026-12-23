@@ -36,11 +36,11 @@ internal class KeyVisibility(private val setSecure: (Boolean) -> Unit) {
     }
 
     /**
-     * Runs again whenever [wanted] changes. [frame] waits for the next frame, which doesn't come while the
-     * app is in the background: the window stays secure until it's back. [pictureGone] waits while a
-     * picture of the old screen is drawn on top (changing the color), because the key may be in it.
+     * Runs again whenever [wanted] changes. [frame] waits for the next frame. [settled] waits while the
+     * app is in the background, so the recent apps stay black, and while a picture of the old screen is
+     * drawn on top (changing the color), because the key may be in it.
      */
-    suspend fun follow(frame: suspend () -> Unit, pictureGone: suspend () -> Unit) {
+    suspend fun follow(frame: suspend () -> Unit, settled: suspend () -> Unit) {
         if (wanted) {
             setSecure(true)
             flagged = true
@@ -49,7 +49,7 @@ internal class KeyVisibility(private val setSecure: (Boolean) -> Unit) {
         } else if (flagged) {
             do {
                 repeat(FramesAfter) { frame() }
-                pictureGone()
+                settled()
                 repeat(FramesAfter) { frame() }
             } while (wanted) // Show was tapped in this very frame: usually that starts this again
             secure = false

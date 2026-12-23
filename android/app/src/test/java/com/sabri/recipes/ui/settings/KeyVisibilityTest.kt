@@ -20,7 +20,7 @@ class KeyVisibilityTest {
 
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private var nextFrame = CompletableDeferred<Unit>()
-    private var picture: CompletableDeferred<Unit>? = null
+    private var waiting: CompletableDeferred<Unit>? = null
     private var effect: Job? = null
     private var lastWanted: Boolean? = null
 
@@ -32,7 +32,7 @@ class KeyVisibilityTest {
         if (key.wanted == lastWanted) return
         lastWanted = key.wanted
         effect?.cancel()
-        effect = scope.launch { key.follow(frame = { nextFrame.await() }, pictureGone = { picture?.await() }) }
+        effect = scope.launch { key.follow(frame = { nextFrame.await() }, settled = { waiting?.await() }) }
     }
 
     private fun frame() {
@@ -83,10 +83,12 @@ class KeyVisibilityTest {
         key.toggle()
         frames()
         key.hide()
+        waiting = CompletableDeferred()
         assertFalse(key.visible)
-        // No frames while the app is stopped, so the window stays secure until it's back.
-        compose()
-        assertTrue(secure)
+        // Frames can still come while the app is leaving.
+        frames()
+        assertTrue("secure until it's back", secure)
+        waiting!!.complete(Unit)
         frames()
         assertFalse(secure)
         assertFalse("I have to tap Show again", key.visible)
@@ -130,11 +132,11 @@ class KeyVisibilityTest {
         // Changing the color draws a picture of the old screen on top for a moment, with the key in it.
         key.toggle()
         frames()
-        picture = CompletableDeferred()
+        waiting = CompletableDeferred()
         key.toggle()
         frames()
         assertTrue(secure)
-        picture!!.complete(Unit)
+        waiting!!.complete(Unit)
         frame()
         assertTrue("the picture has to be off the screen first", secure)
         frames()

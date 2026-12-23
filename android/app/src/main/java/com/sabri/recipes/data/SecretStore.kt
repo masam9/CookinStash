@@ -72,7 +72,8 @@ class SecretStore(
 
     /**
      * Saves [value]; empty or null deletes what's saved. False: it isn't saved, and the old value is
-     * still there.
+     * still there. It can be read as before, except when its Keystore key was broken and had to be
+     * replaced ([encryptAnew]).
      */
     fun put(name: String, value: String?): Boolean = lock.write {
         val old = file.read(name)
@@ -102,15 +103,17 @@ class SecretStore(
             runCatching { keys.delete(TRY_ALIAS) }
         }
         val old = runCatching { keys.get(ALIAS)?.let { encrypt(value, it) } }.getOrNull()
-        old ?: encrypt(
-            value,
-            try {
-                keys.create(ALIAS)
-            } catch (e: Exception) {
+        old ?: run {
+            // Making a new one replaces the old one. It's only deleted first when that doesn't work.
+            val key = attempt("replace the Keystore key") { keys.create(ALIAS) } ?: run {
                 keys.delete(ALIAS)
-                keys.create(ALIAS)
-            },
-        ).also { log("replaced the Keystore key") }
+                attempt("make a new Keystore key") { keys.create(ALIAS) }
+            }
+            key?.let {
+                log("replaced the Keystore key")
+                attempt("save with the new Keystore key") { encrypt(value, it) }
+            }
+        }
     } catch (e: Exception) {
         log("couldn't replace the Keystore key (${e.javaClass.simpleName})")
         null
@@ -130,12 +133,15 @@ class SecretStore(
         return null
     }
 
+    /** Also reads it back: a key that can only encrypt must not count as saved. */
     private fun encrypt(value: String, key: SecretKey): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key) // Keystore picks a fresh random IV
         val iv = cipher.iv
         check(iv.size == IV_BYTES)
-        return Base64.getEncoder().encodeToString(iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8)))
+        val bytes = iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        check(decrypt(bytes, key) == value)
+        return Base64.getEncoder().encodeToString(bytes)
     }
 
     private fun decrypt(bytes: ByteArray, key: SecretKey): String {

@@ -35,6 +35,14 @@ class SecretStoreTest {
         }
     }
 
+    /** Encrypts, but what it encrypted can't be decrypted with it. */
+    private class NeverTheSame(private var bad: Int = Int.MAX_VALUE) : SecretKey {
+        private var n = 0
+        override fun getAlgorithm() = "AES"
+        override fun getFormat() = "RAW"
+        override fun getEncoded() = ByteArray(32) { if (n < bad) n.toByte() else 77 }.also { n++ }
+    }
+
     private class FakeKeystore : SecretKeys {
         val keys = mutableMapOf<String, SecretKey>()
         val created = mutableListOf<String>()
@@ -44,6 +52,9 @@ class SecretStoreTest {
         var failures = 0
         var createFails: (alias: String) -> Boolean = { false }
         var onGet: () -> Unit = {}
+
+        /** This many tries with the next new real key fail. */
+        var weakLocks = 0
         private var next: Byte = 1
 
         private fun work() {
@@ -58,6 +69,7 @@ class SecretStoreTest {
             work()
             if (createFails(alias)) throw ProviderException("no new key")
             created += alias
+            if (weakLocks > 0 && alias == ALIAS) return NeverTheSame(bad = 2 * weakLocks).also { keys[alias] = it }
             return SecretKeySpec(ByteArray(32) { next }, "AES").also { next++; keys[alias] = it }
         }
         override fun delete(alias: String) { work(); deleted += alias; keys.remove(alias) }
@@ -216,6 +228,31 @@ class SecretStoreTest {
         keystore.createFails = { it == ALIAS && ALIAS in keystore.keys }
         assertTrue(store.put(NAME, "new-key"))
         assertEquals("new-key", read())
+    }
+
+    @Test fun makingTheNewLockIsTriedAgainBeforeTheOldOneIsDeleted() {
+        saved()
+        keystore.keys[ALIAS] = SecretKeySpec(ByteArray(5), "AES")
+        var fails = 2
+        keystore.createFails = { it == ALIAS && fails-- > 0 }
+        assertTrue(store.put(NAME, "new-key"))
+        assertEquals("new-key", read())
+        assertFalse(ALIAS in keystore.deleted)
+    }
+
+    @Test fun theNewLockGetsMoreThanOneTry() {
+        saved()
+        keystore.keys[ALIAS] = SecretKeySpec(ByteArray(5), "AES")
+        keystore.weakLocks = 1
+        assertTrue(store.put(NAME, "new-key"))
+        assertEquals("new-key", read())
+    }
+
+    @Test fun aLockThatCanOnlyEncryptIsReplaced() {
+        saved()
+        keystore.keys[ALIAS] = NeverTheSame()
+        assertTrue(store.put(NAME, "new-key"))
+        assertEquals("saved means I can read it", "new-key", read())
     }
 
     @Test fun aFullDiskIsAFailedSave() {
