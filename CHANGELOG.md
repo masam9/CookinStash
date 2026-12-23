@@ -15,6 +15,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - Links from sites that only look like YouTube, TikTok or Instagram are no longer treated as the real ones
 - Getting a recipe can no longer hang forever when the video download is stuck
 - If an import is interrupted, the uploaded video is deleted from Google the next time the app cleans up, instead of staying there for up to two days
+- Videos left over from interrupted imports no longer take up space on your phone
 
 ## [0.8.2] - 2026-12-21
 

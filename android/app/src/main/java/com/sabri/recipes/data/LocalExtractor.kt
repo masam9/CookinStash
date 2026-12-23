@@ -48,7 +48,7 @@ class LocalExtractor(
         val src = timed("yt-dlp info") { readInfo(url) }
         // YouTube: Gemini watches the URL itself, so reading the post info is all of step 1.
         if (src.platform == "youtube") stages.reach(ImportStage.GEMINI)
-        val workDir = File(cacheDir, "extract-${UUID.randomUUID()}")
+        val workDir = File(cacheDir, "$IMPORT_FOLDER_PREFIX${UUID.randomUUID()}")
         var download: Deferred<Result<File>>? = null
         try {
             // TikTok/Instagram: start downloading while the caption is being read; cancelled if not needed.

@@ -11,6 +11,7 @@ import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.Settings
 import com.sabri.recipes.data.backup.BackupController
 import com.sabri.recipes.data.db.AppDatabase
+import com.sabri.recipes.data.deleteImportLeftovers
 import com.sabri.recipes.data.local.YtDlp
 import com.sabri.recipes.data.remote.GeminiClient
 import com.sabri.recipes.data.remote.UploadCleanup
@@ -77,7 +78,14 @@ class RecipeApp : Application() {
         }
         // An export or import that was cut off (the app was killed) may have left files behind.
         appScope.launch { runCatching { backup.clearLeftovers() } }
-        // The same for a video that an interrupted import left at Google. Usually there was no upload, and
+        // The same for the videos of imports that were cut off.
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val deleted = deleteImportLeftovers(cacheDir)
+                if (deleted > 0) Log.i("Extract", "deleted $deleted leftover import folders")
+            }
+        }
+        // And for a video that an interrupted import left at Google. Usually there was no upload, and
         // then this sends nothing.
         appScope.launch(Dispatchers.IO) {
             runCatching {
