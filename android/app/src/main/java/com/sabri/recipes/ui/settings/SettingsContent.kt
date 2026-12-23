@@ -60,12 +60,13 @@ private val SUGGESTED_MODELS = listOf(
  * [modifier] makes it scroll; [viewport] is that scroll, for the Backup card. Messages show in
  * [snackbar]. The Gemini fields are in [draft]; Save writes what changed and closes the sheet ([onDone]),
  * or says that it didn't work. While [arriving], the sections rise in one after another and the color
- * circles pop in ([sheetRise], [sheetPop]).
+ * circles pop in ([sheetRise], [sheetPop]). The key is in plain text while [keyVisibility] says so.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsContent(
     draft: SettingsDraft,
+    keyVisibility: KeyVisibility,
     onDone: () -> Unit,
     snackbar: SnackbarHostState,
     arriving: Boolean,
@@ -79,7 +80,6 @@ internal fun SettingsContent(
 
     val appColor by settings.appColor.collectAsState()
     val appMode by settings.appMode.collectAsState()
-    var showKey by remember { mutableStateOf(false) }
     var modelMenuOpen by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(SUGGESTED_MODELS) }
     var loadingModels by remember { mutableStateOf(false) }
@@ -122,10 +122,10 @@ internal fun SettingsContent(
                 },
                 placeholder = "AIza…",
                 isError = draft.apiKey.isBlank(),
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                visualTransformation = if (keyVisibility.visible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 trailingIcon = {
-                    CookTextButton(if (showKey) "Hide" else "Show", onClick = { showKey = !showKey })
+                    CookTextButton(if (keyVisibility.visible) "Hide" else "Show", onClick = keyVisibility::toggle)
                 },
             )
             LinkButton(

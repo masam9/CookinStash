@@ -20,6 +20,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - Videos left over from interrupted imports no longer take up space on your phone
 - Closing the settings with a Gemini key or model you haven't saved now asks before throwing it away, and turning the phone keeps what you typed
 - Deleting the category you're looking at now shows all your recipes again instead of an empty list
+- Your saved Gemini key no longer gets lost when your phone can't read it for a moment
+- While your Gemini key is shown in the settings, it no longer appears in screenshots and the recent apps view
 
 ## [0.8.2] - 2026-12-21
 
