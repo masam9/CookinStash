@@ -8,6 +8,7 @@ import com.sabri.recipes.domain.ImportStage
 import com.sabri.recipes.ui.components.EggGrowth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -258,6 +259,60 @@ class MotionTest {
         val center = Offset(300f, 800f)
         assertFalse(Motion.revealCoversTop(center, 800f, 1080f))
         assertTrue(Motion.revealCoversTop(center, kotlin.math.hypot(780f, 800f), 1080f))
+    }
+
+    // ── The paint: the circle of another app color ───────────────────────────
+
+    @Test
+    fun paintFollowsTheTable() {
+        assertEquals(560, Motion.Paint)
+        // t, e, width in dp, strength
+        val table = listOf(
+            listOf(0f, 0f, 30f, 0.85f),
+            listOf(0.1f, 0.054f, 33.8f, 0.85f),
+            listOf(0.25f, 0.295f, 50.6f, 0.85f),
+            listOf(0.5f, 0.753f, 82.7f, 0.773f),
+            listOf(0.75f, 0.952f, 96.6f, 0.386f),
+            listOf(1f, 1f, 100f, 0f),
+        )
+        val center = Offset(900f, 600f)
+        val far = kotlin.math.hypot(900f, 1800f) + 60f * 3f
+        for ((t, e, width, strength) in table) {
+            assertEquals("edge at $t", e, Motion.paintEdge(t, center, 1080f, 2400f, density = 3f) / far, 0.001f)
+            assertEquals("width at $t", width, Motion.paintWidth(t), 0.06f)
+            assertEquals("strength at $t", strength, Motion.paintStrength(t), 0.001f)
+        }
+    }
+
+    @Test
+    fun paintHasLeftTheScreenBeforeItEnds() {
+        val farthest = kotlin.math.hypot(900f, 1800f)
+        // Three quarters in, when the band is still visible.
+        assertTrue(Motion.paintEdge(0.75f, Offset(900f, 600f), 1080f, 2400f, 3f) > farthest)
+        assertTrue(Motion.paintEdge(200f / Motion.Paint, Offset(900f, 600f), 1080f, 2400f, 3f) < farthest)
+        assertNull("gone at the end", Motion.paintBand(1f, farthest, 3f))
+        assertNull("nothing to draw yet", Motion.paintBand(0f, 0f, 3f))
+    }
+
+    @Test
+    fun paintBandIsStrongestAtItsEdge() {
+        // At half time, with 1 px = 1 dp: 82.7 dp wide, 0.773 strong.
+        val band = Motion.paintBand(0.5f, edge = 400f, density = 1f)!!
+        assertEquals(401f, band.radius, 0.001f)
+        val places = listOf(400f - 82.7f, 400f - 0.4f * 82.7f, 399f, 401f)
+        places.forEachIndexed { i, place -> assertEquals(place, band.places[i] * band.radius, 0.1f) }
+        listOf(0f, 0.35f * 0.773f, 0.773f, 0f).forEachIndexed { i, strength -> assertEquals(strength, band.strengths[i], 0.001f) }
+    }
+
+    @Test
+    fun paintStopsNeverGoBackwards() {
+        for (density in listOf(1f, 2.625f, 4f)) for (edge in listOf(0.01f, 0.5f, 1f, 3f, 20f, 90f, 400f, 3000f)) for (t in listOf(0f, 0.01f, 0.1f, 0.5f, 0.99f)) {
+            val places = Motion.paintBand(t, edge, density)!!.places
+            assertEquals(4, places.size)
+            assertTrue("$edge, $t: $places", places.all { it in 0f..1f })
+            assertTrue("$edge, $t: $places", places.zipWithNext().all { (a, b) -> a <= b })
+            assertEquals(1f, places.last(), 0f)
+        }
     }
 
     @Test

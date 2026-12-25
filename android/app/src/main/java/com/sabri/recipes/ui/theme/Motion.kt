@@ -398,12 +398,77 @@ object Motion {
     /** How long cards take to resize and move between big cards and the grid. */
     const val Resize = 400
 
-    /** How long the circle with the new colors takes to cover the screen. */
+    /** How long the circle with the new mode (light/dark) takes to cover the screen. */
     const val Reveal = 400
 
     /** The circle's radius at [progress]: from 0 until it has passed the farthest corner, soft edge included. */
     fun revealRadius(progress: Float, center: Offset, width: Float, height: Float, softEdge: Float): Float =
         (farthestCorner(center, width, height) + softEdge) * progress.coerceIn(0f, 1f)
+
+    // Another app color: the same circle, with a band of the new color along the inside of its edge,
+    // like wet paint (ThemeRevealOverlay). Light/dark has no paint and stays with [Reveal].
+
+    /** How long the paint takes to cover the screen and fade. Its edge is off the screen after about 370 ms. */
+    const val Paint = 560
+
+    /** How the paint spreads: a soft start, fast in the middle, a long soft end. */
+    val PaintSpread = CubicBezierEasing(0.32f, 0.06f, 0.3f, 1f)
+
+    /** The edge runs this far past the farthest corner, in dp, so the band leaves and doesn't stop in it. */
+    const val PaintPastCornerDp = 60
+
+    /** How wide the band is at the start, in dp… */
+    const val PaintWidthDp = 30
+
+    /** …and how much wider it gets until the end, on the [PaintSpread] curve. */
+    const val PaintWidthGrowDp = 70
+
+    /** The band's opacity at its edge… */
+    const val PaintStrength = 0.85f
+
+    /** …until this part of the time. Then it fades evenly until the end. */
+    const val PaintFadeStart = 0.45f
+
+    /** The point inside the band where it starts to thin out: this part of its width behind the edge… */
+    const val PaintThinAt = 0.4f
+
+    /** …with this part of the edge's opacity. */
+    const val PaintThinStrength = 0.35f
+
+    /** The band's edge is soft over this many dp to both sides. */
+    const val PaintSoftDp = 1
+
+    /** The paint's edge in px at [time] (0 to 1, even): [revealRadius] on its own curve. */
+    fun paintEdge(time: Float, center: Offset, width: Float, height: Float, density: Float): Float =
+        revealRadius(paintSpread(time), center, width, height, PaintPastCornerDp * density)
+
+    /** The band's width in dp at [time]. */
+    fun paintWidth(time: Float): Float = PaintWidthDp + PaintWidthGrowDp * paintSpread(time)
+
+    /** The band's opacity at its edge at [time]. */
+    fun paintStrength(time: Float): Float =
+        PaintStrength * (1f - ((time - PaintFadeStart) / (1f - PaintFadeStart)).coerceIn(0f, 1f))
+
+    private fun paintSpread(time: Float): Float = PaintSpread.transform(time.coerceIn(0f, 1f))
+
+    /** A radial gradient of [radius] px: at each of the [places] (0 is the middle, 1 the rim), how strong the color is. */
+    class PaintBand(val radius: Float, val places: List<Float>, val strengths: List<Float>)
+
+    /** The band at [time] for a circle whose [edge] is that many px from the middle, or null when there's nothing to draw. */
+    fun paintBand(time: Float, edge: Float, density: Float): PaintBand? {
+        val strength = paintStrength(time)
+        if (edge <= 0f || strength <= 0f) return null
+        val width = paintWidth(time) * density
+        val soft = PaintSoftDp * density
+        val radius = edge + soft
+        // While the circle is smaller than the band, the inner places are all in the middle.
+        fun place(distance: Float) = (distance / radius).coerceIn(0f, 1f)
+        return PaintBand(
+            radius,
+            places = listOf(place(edge - width), place(edge - width * PaintThinAt), place(edge - soft), 1f),
+            strengths = listOf(0f, strength * PaintThinStrength, strength, 0f),
+        )
+    }
 
     /** True once a circle of [radius] around [center] covers the whole status bar (the top edge). */
     fun revealCoversTop(center: Offset, radius: Float, width: Float): Boolean =

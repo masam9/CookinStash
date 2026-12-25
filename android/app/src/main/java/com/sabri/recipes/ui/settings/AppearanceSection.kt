@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -67,7 +68,8 @@ private val OptionPadding = 6.dp
 /**
  * Settings → Appearance: the mode (System / Light / Dark) and the color. Both are saved and
  * applied the moment they are tapped; the Save button further down is only for the Gemini fields.
- * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal); choosing
+ * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal), for another
+ * color with that color along the edge, like paint. Choosing
  * what's already selected, or a mode that doesn't change the colors, has no circle. While [arriving]
  * (the settings sheet coming up), the heading, the mode and the colors rise in as sections 0 to 2 and
  * the circles pop in one after another.
@@ -86,7 +88,7 @@ fun AppearanceSection(
     val reveal = LocalThemeReveal.current
     val dark = LocalAppDarkTheme.current
     val systemDark = isSystemInDarkTheme()
-    fun change(from: Offset?, apply: () -> Unit) = reveal?.change(from, apply) ?: apply()
+    fun change(from: Offset?, paint: Color?, apply: () -> Unit) = reveal?.change(from, paint, apply) ?: apply()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeading("Appearance", Modifier.sheetRise(arriving, 0))
 
@@ -103,7 +105,7 @@ fun AppearanceSection(
                         next == mode -> Unit
                         // "System" while the phone already has the same mode: the colors stay, no circle.
                         next.isDark(systemDark) == dark -> onMode(next)
-                        else -> change(segmentCenter(modeControl[0], i, modes.size)) { onMode(next) }
+                        else -> change(segmentCenter(modeControl[0], i, modes.size), paint = null) { onMode(next) }
                     }
                 },
                 modifier = Modifier.onPlaced { modeControl[0] = it },
@@ -117,7 +119,7 @@ fun AppearanceSection(
             ColorGrid(
                 AppColor.entries,
                 selected = color,
-                onSelect = { option, from -> if (option != color) change(from) { onColor(option) } },
+                onSelect = { option, from, paint -> if (option != color) change(from, paint) { onColor(option) } },
                 arriving = arriving,
             )
         }
@@ -135,7 +137,7 @@ private fun GroupLabel(text: String) {
  * last names: the padding below them isn't counted, so the next section is as far away as everywhere else.
  */
 @Composable
-private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor, Offset?) -> Unit, arriving: Boolean) {
+private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor, Offset?, Color) -> Unit, arriving: Boolean) {
     val dark = LocalAppDarkTheme.current
     val withoutPadding = Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
@@ -145,11 +147,13 @@ private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (App
         colors.chunked(PerRow).forEachIndexed { rowIndex, row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEachIndexed { i, option ->
+                    val scheme = appColorScheme(option, dark)
                     ColorOption(
                         option = option,
-                        scheme = appColorScheme(option, dark),
+                        scheme = scheme,
                         selected = option == selected,
-                        onClick = { from -> onSelect(option, from) },
+                        // The paint is this color's own primary: the theme still has the old one now.
+                        onClick = { from -> onSelect(option, from, scheme.primary) },
                         modifier = Modifier.weight(1f),
                         circleModifier = Modifier.sheetPop(arriving, rowIndex * PerRow + i),
                     )
