@@ -84,6 +84,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -555,7 +557,9 @@ private fun RecipeSheet(
                             SheetRow {
                                 IngredientRow(
                                     ing = ing,
-                                    quantity = IngredientFormatter.scale(ing.quantity, base, current, ing.unit),
+                                    shown = remember(ing, base, current) {
+                                        IngredientFormatter.shown(ing.quantity, ing.unit, ing.note, base, current)
+                                    },
                                     checked = ing.id in checked,
                                     onToggle = { onToggle(ing.id) },
                                     roll = roll,
@@ -735,6 +739,9 @@ private fun IngredientToolbar(
     }
 }
 
+/** How much of the room next to the checkbox the amount can take. */
+private const val AMOUNT_SHARE = 0.55f
+
 /**
  * Checkbox, name (note below), amount on the right in bold. Checking it is the calm kind of motion:
  * the box fills and the tick draws (Material's checkbox), a line runs through the name and the
@@ -744,7 +751,7 @@ private fun IngredientToolbar(
 @Composable
 private fun IngredientRow(
     ing: IngredientEntity,
-    quantity: Double?,
+    shown: IngredientFormatter.Shown,
     checked: Boolean,
     onToggle: () -> Unit,
     roll: Motion.Roll,
@@ -753,6 +760,7 @@ private fun IngredientRow(
     val strike = animateFloatAsState(if (checked) 1f else 0f, Motion.tween(Motion.Medium, Motion.Standard), label = "strike")
     val color = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant, strike.value)
     val nameLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val amountLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
     val lineColor = { color }
     Column {
         Row(
@@ -772,21 +780,30 @@ private fun IngredientRow(
                     color = color,
                     onTextLayout = { nameLayout[0] = it },
                 )
-                if (!ing.note.isNullOrBlank()) {
-                    Text(ing.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (shown.note != null) {
+                    Text(shown.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            val amount = listOf(IngredientFormatter.formatQuantity(quantity, ing.unit), ing.unit.orEmpty())
-                .filter { it.isNotBlank() }.joinToString(" ")
-            if (amount.isNotEmpty()) {
+            if (shown.amount.isNotEmpty()) {
                 RollingText(
-                    amount,
+                    shown.amount,
                     roll,
                     MaterialTheme.typography.labelLarge,
-                    Modifier.strikeThrough({ strike.value }, lineColor),
+                    Modifier
+                        // The name keeps its room: with a large font, a long amount wraps instead.
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints.copy(maxWidth = (constraints.maxWidth * AMOUNT_SHARE).toInt()))
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        }
+                        .then(
+                            if (shown.spoken == shown.amount) Modifier
+                            else Modifier.clearAndSetSemantics { text = AnnotatedString(shown.spoken) },
+                        )
+                        .strikeThrough({ strike.value }, lineColor, { amountLayout[0]?.takeIf { it.lineCount > 1 } }),
                     delayMillis = rollDelay,
                     color = color,
                     textAlign = TextAlign.End,
+                    onTextLayout = { amountLayout[0] = it },
                 )
             }
         }
@@ -825,8 +842,7 @@ private fun ingredientText(item: RecipeWithDetails, base: Int?, current: Int?): 
     item.sortedIngredients.forEach { ing ->
         if (ing.section != null && ing.section != section) append("\n").append(ing.section).append(":\n")
         section = ing.section
-        val q = IngredientFormatter.scale(ing.quantity, base, current, ing.unit)
-        append("• ").append(IngredientFormatter.line(q, ing.unit, ing.name, ing.note)).append("\n")
+        append("• ").append(IngredientFormatter.line(ing.quantity, ing.unit, ing.name, ing.note, base, current)).append("\n")
     }
 }
 

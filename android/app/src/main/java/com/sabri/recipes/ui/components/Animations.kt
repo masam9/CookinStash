@@ -174,9 +174,10 @@ fun RollingText(
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
     textAlign: TextAlign? = null,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     if (!Motion.extras(LocalReduceMotion.current)) {
-        Text(text, modifier, style = style, color = color, fontWeight = fontWeight, textAlign = textAlign)
+        Text(text, modifier, style = style, color = color, fontWeight = fontWeight, textAlign = textAlign, onTextLayout = onTextLayout)
         return
     }
     AnimatedContent(
@@ -198,7 +199,10 @@ fun RollingText(
         },
         label = "roll",
     ) { shown ->
-        Text(shown, style = style, color = color, fontWeight = fontWeight, textAlign = textAlign)
+        Text(
+            shown, style = style, color = color, fontWeight = fontWeight, textAlign = textAlign,
+            onTextLayout = { if (shown == text) onTextLayout(it) },
+        )
     }
 }
 
