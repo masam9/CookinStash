@@ -13,7 +13,7 @@ Rules:
   or spoken in the video, in order of use.
 - Split each ingredient into quantity (number), unit, name and note. Convert fractions and
   unicode fractions to decimals (½ -> 0.5, 1 1/2 -> 1.5). Ranges like "2-3" use the lower number
-  and put "2-3" in the note.
+  and the note starts with the range: "2-3". Other notes come after a comma ("2-3, minced").
 - For metric units, write exactly g, kg, mg, ml, l, cl or dl, even when the post writes them out
   (e.g. "Gramm" -> g, "liters" -> l, "Milliliter" -> ml).
 - Never invent quantities. If an amount isn't stated or shown, use null. If you estimated an

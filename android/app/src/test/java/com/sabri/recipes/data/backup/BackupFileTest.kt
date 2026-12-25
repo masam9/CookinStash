@@ -66,6 +66,21 @@ class BackupFileTest {
         return list
     }
 
+    @Test fun aRangeIsTheSameAfterABackup() = runTest {
+        // It's the lower number plus a note that starts with it (AmountRange), so there's nothing new in the file.
+        val soup = recipe(5, "Soup", sourceUrl = null, thumbnailUrl = null, categories = emptyList()).copy(
+            ingredients = listOf(
+                IngredientEntity(51, 5, 0, null, 1.0, "clove", "garlic", "1-3, minced"),
+                IngredientEntity(52, 5, 1, null, 0.33, "cup", "cream", "1/3 to 1/2 cup"),
+            ),
+        )
+        val back = ok(check(export(LibrarySnapshot(listOf(soup), emptyList())).second, aside)).recipes.single()
+        assertEquals(
+            listOf(ImportIngredient(null, 1.0, "clove", "garlic", "1-3, minced"), ImportIngredient(null, 0.33, "cup", "cream", "1/3 to 1/2 cup")),
+            back.ingredients,
+        )
+    }
+
     @Test fun writesAndReadsBackEveryFieldExactly() = runTest {
         val dinner = CategoryEntity(2, "Dinner", "🍝", 1)
         val soups = CategoryEntity(7, "Suppen & Brühe", "🍲", 0)

@@ -8,6 +8,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 ### Added
 - Export all your recipes, categories and pictures into one backup file, and import them again, for example on a new phone
 - The title on Home shows the category you picked
+- Amounts like "1–3 cloves" are shown as a real range, and both numbers change with the servings, also in recipes you already have
 
 ### Changed
 - When a video takes long to load, the app now tells you that slow internet can be the reason
@@ -22,6 +23,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - Deleting the category you're looking at now shows all your recipes again instead of an empty list
 - Your saved Gemini key no longer gets lost when your phone can't read it for a moment
 - While your Gemini key is shown in the settings, it no longer appears in screenshots and the recent apps view
+- Edit now tells you when it can't read an amount, instead of saving it as empty
+- An amount like "1,000" is no longer saved as 1
 
 ## [0.8.2] - 2026-12-21
 
