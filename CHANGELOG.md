@@ -13,6 +13,8 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 ### Changed
 - When a video takes long to load, the app now tells you that slow internet can be the reason
 - "My recipes" is now "My stash", and its full stop is a little egg yolk that hops when you add a recipe
+- Picking another app color now spreads it over the screen like paint
+- The app colors in the settings no longer have a description under them
 
 ### Fixed
 - Links from sites that only look like YouTube, TikTok or Instagram are no longer treated as the real ones
@@ -25,6 +27,7 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - While your Gemini key is shown in the settings, it no longer appears in screenshots and the recent apps view
 - Edit now tells you when it can't read an amount, instead of saving it as empty
 - An amount like "1,000" is no longer saved as 1
+- Picking another app color no longer makes the settings jump and show things twice for a moment
 
 ## [0.8.2] - 2026-12-21
 
