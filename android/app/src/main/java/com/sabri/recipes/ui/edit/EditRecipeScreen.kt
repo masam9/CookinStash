@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,7 +31,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -40,7 +43,6 @@ import com.sabri.recipes.R
 import com.sabri.recipes.data.RecipeRepository
 import com.sabri.recipes.data.db.IngredientEntity
 import com.sabri.recipes.data.db.RecipeEntity
-import com.sabri.recipes.domain.IngredientFormatter
 import com.sabri.recipes.ui.appContainer
 import com.sabri.recipes.ui.components.AnimatedDialog
 import com.sabri.recipes.ui.components.CookIcon
@@ -49,6 +51,7 @@ import com.sabri.recipes.ui.components.CookTextButton
 import com.sabri.recipes.ui.components.CookTopBar
 import com.sabri.recipes.ui.components.DialogButton
 import com.sabri.recipes.ui.components.DialogCard
+import com.sabri.recipes.ui.components.FieldHint
 import com.sabri.recipes.ui.components.LabeledField
 import com.sabri.recipes.ui.components.SecondaryButton
 import com.sabri.recipes.ui.components.SectionHeading
@@ -65,10 +68,17 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
         private set
     var title by mutableStateOf("")
     var servings by mutableStateOf("")
+        private set
     var prep by mutableStateOf("")
     var cook by mutableStateOf("")
     var steps by mutableStateOf("")
     val ingredients = mutableStateListOf<IngredientDraft>()
+
+    // What the servings field was filled with, and whether it can show its hint (like an amount, see
+    // [IngredientDraft.amountChecked]).
+    private var filledServings: String? = null
+    private var servingsChecked by mutableStateOf(false)
+    val servingsHint: String? get() = SERVINGS_HINT.takeIf { servingsChecked && draft().servingsMistake }
 
     // What Save would have written right after loading. Leaving asks first only when that changed.
     private var loadedSnapshot by mutableStateOf<SavableRecipe?>(null)
@@ -93,7 +103,7 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
     /** Leaving is already under way (a save, Discard or Back): back and Save are ignored. */
     val closing get() = saving || left
 
-    private fun draft() = EditDraft(title, servings, prep, cook, steps, ingredients.toList())
+    private fun draft() = EditDraft(title, servings, prep, cook, steps, ingredients.toList(), filledServings)
 
     init {
         if (recipeId == 0L) {
@@ -105,18 +115,12 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
                 original = r
                 title = r.title
                 servings = r.servings?.toString().orEmpty()
+                filledServings = servings
                 prep = r.prepMinutes?.toString().orEmpty()
                 cook = r.cookMinutes?.toString().orEmpty()
                 steps = r.steps.joinToString("\n")
                 ingredients.addAll(full.sortedIngredients.map {
-                    val shown = IngredientFormatter.formatQuantity(it.quantity, it.unit)
-                    IngredientDraft(
-                        key = nextKey++,
-                        quantity = shown,
-                        unit = it.unit.orEmpty(), name = it.name, note = it.note.orEmpty(), section = it.section.orEmpty(),
-                        filledQuantity = shown,
-                        originalQuantity = it.quantity,
-                    )
+                    IngredientDraft.of(nextKey++, it.section, it.quantity, it.unit, it.name, it.note)
                 })
             }
             loadedSnapshot = draft().savable()
@@ -127,6 +131,21 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
     fun addIngredient() {
         val section = ingredients.lastOrNull()?.section.orEmpty()
         ingredients.add(IngredientDraft(key = nextKey++, section = section))
+    }
+
+    /** Changes the row as it is now, also when it has moved or the screen hasn't been drawn again yet. */
+    fun change(key: Long, change: (IngredientDraft) -> IngredientDraft) {
+        val i = ingredients.indexOfFirst { it.key == key }
+        if (i >= 0) ingredients[i] = change(ingredients[i])
+    }
+
+    fun typeServings(text: String) {
+        servings = text
+        if (!draft().servingsMistake) servingsChecked = false
+    }
+
+    fun leftServings() {
+        servingsChecked = draft().servingsMistake
     }
 
     fun move(from: Int, to: Int) {
@@ -147,11 +166,19 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
      * Saves once. A second tap while it runs (or after it's done) does nothing. When it's done,
      * [savedId] is set and the screen navigates. Not a callback from here: after a rotation during
      * the save, it would hold the old screen's navigation and nothing would happen.
+     *
+     * With something it can't write, it saves nothing, shows the hints and returns where the first is.
      */
-    fun save() {
-        if (closing || title.isBlank()) return
+    fun save(): EditMistake? {
+        if (closing || title.isBlank()) return null
+        val draft = draft()
+        draft.firstMistake()?.let { mistake ->
+            leftServings()
+            draft.withHints().ingredients.forEachIndexed { i, row -> if (row != ingredients[i]) ingredients[i] = row }
+            return mistake
+        }
         saving = true
-        val toSave = draft().savable()
+        val toSave = draft.savable()
         viewModelScope.launch {
             var done = false
             try {
@@ -181,8 +208,16 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
                 if (!done) saving = false
             }
         }
+        return null
     }
 }
+
+// Places in the list below, for scrolling to a mistake: title, numbers, heading, then the ingredients.
+private const val NUMBERS_ITEM = 1
+private const val FIRST_INGREDIENT_ITEM = 3
+
+/** Room a hint needs below its row to count as in view. */
+private val HintRoom = 48.dp
 
 @Composable
 fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
@@ -208,6 +243,30 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
         }
     }
     BackHandler(enabled = vm.hasChanges || vm.closing) { back() }
+    // After Save with something it can't write: to the first hint, unless it's in view already.
+    val list = rememberLazyListState()
+    val hintRoom = with(LocalDensity.current) { HintRoom.roundToPx() }
+    fun save() {
+        val item = when (val mistake = vm.save()) {
+            null -> return
+            EditMistake.Servings -> NUMBERS_ITEM
+            is EditMistake.Amount -> FIRST_INGREDIENT_ITEM + mistake.row
+        }
+        val inView = list.layoutInfo.visibleItemsInfo.any {
+            it.index == item && it.offset >= 0 && it.offset + it.size + hintRoom <= list.layoutInfo.viewportEndOffset
+        }
+        if (!inView) scope.launch { if (Motion.extras(reduce)) list.animateScrollToItem(item) else list.scrollToItem(item) }
+    }
+
+    // A hint opens its space step by step, and the rows below have to follow it exactly. Their own
+    // sliding (for moving rows) would lag behind and let the hint's row run over them.
+    val hints = listOf(vm.servingsHint) + vm.ingredients.map { it.hint }.filterNotNull()
+    var hintMoving by remember(hints) { mutableStateOf(true) }
+    LaunchedEffect(hints) {
+        delay(Motion.Medium + 50L)
+        hintMoving = false
+    }
+
     // Navigates with this composition's onSaved, so it also works when the save ends after a rotation.
     LaunchedEffect(vm.savedId) { vm.savedId?.let(onSaved) }
 
@@ -217,22 +276,29 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
             CookTopBar(
                 title = if (recipeId == 0L) "New recipe" else "Edit recipe",
                 onBack = { back() },
-                actions = { CookTextButton("Save", onClick = vm::save, enabled = vm.canSave) },
+                actions = { CookTextButton("Save", onClick = ::save, enabled = vm.canSave) },
             )
         },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
+            state = list,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "title") { LabeledField("Title", vm.title, { vm.title = it }) }
             item(key = "numbers") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumberField("Servings", vm.servings, { vm.servings = it }, Modifier.weight(1f))
-                    NumberField("Prep min", vm.prep, { vm.prep = it }, Modifier.weight(1f))
-                    NumberField("Cook min", vm.cook, { vm.cook = it }, Modifier.weight(1f))
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumberField(
+                            "Servings", vm.servings, vm::typeServings, Modifier.weight(1f),
+                            fieldModifier = Modifier.onFocusLeft(vm::leftServings), error = vm.servingsHint,
+                        )
+                        NumberField("Prep min", vm.prep, { vm.prep = it }, Modifier.weight(1f))
+                        NumberField("Cook min", vm.cook, { vm.cook = it }, Modifier.weight(1f))
+                    }
+                    FieldHint(vm.servingsHint)
                 }
             }
             item(key = "ingredients-heading") { SectionHeading("Ingredients", Modifier.padding(top = 6.dp)) }
@@ -240,7 +306,7 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
                 val gone by animateFloatAsState(if (d.key in leaving) 1f else 0f, Motion.tween(Motion.Dialog, Motion.Exit), label = "gone")
                 IngredientEditor(
                     draft = d,
-                    onChange = { vm.ingredients[i] = it },
+                    onChange = { change -> vm.change(d.key, change) },
                     onRemove = {
                         if (d.key !in leaving) {
                             leaving = leaving + d.key
@@ -257,7 +323,7 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
                         // New ones fade in, moved ones slide to their new place.
                         .animateItem(
                             fadeInSpec = Motion.tween(Motion.Dialog),
-                            placementSpec = Motion.tween(Motion.Screen, Motion.Standard),
+                            placementSpec = if (hintMoving) null else Motion.tween(Motion.Screen, Motion.Standard),
                             fadeOutSpec = null,
                         )
                         .graphicsLayer {
@@ -298,20 +364,35 @@ fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit
 }
 
 @Composable
-private fun NumberField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
+private fun NumberField(
+    label: String, value: String, onChange: (String) -> Unit, modifier: Modifier,
+    fieldModifier: Modifier = Modifier, error: String? = null,
+) {
     LabeledField(
         label = label,
         value = value,
         onValueChange = { onChange(it.filter(Char::isDigit).take(4)) },
         modifier = modifier,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        fieldModifier = fieldModifier,
+        errorText = error,
     )
+}
+
+/** Calls [left] when the field had the focus and loses it. */
+@Composable
+private fun Modifier.onFocusLeft(left: () -> Unit): Modifier {
+    val had = remember { booleanArrayOf(false) }
+    return onFocusChanged {
+        if (had[0] && !it.isFocused) left()
+        had[0] = it.isFocused
+    }
 }
 
 @Composable
 private fun IngredientEditor(
     draft: IngredientDraft,
-    onChange: (IngredientDraft) -> Unit,
+    onChange: ((IngredientDraft) -> IngredientDraft) -> Unit,
     onRemove: () -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
@@ -325,14 +406,20 @@ private fun IngredientEditor(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabeledField("Qty", draft.quantity, { onChange(draft.copy(quantity = it)) }, Modifier.width(76.dp), container = inner)
-                LabeledField("Unit", draft.unit, { onChange(draft.copy(unit = it)) }, Modifier.width(76.dp), container = inner)
-                LabeledField("Ingredient", draft.name, { onChange(draft.copy(name = it)) }, Modifier.weight(1f), container = inner)
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabeledField(
+                        "Qty", draft.quantity, { text -> onChange { it.typed(text) } }, Modifier.width(76.dp), container = inner,
+                        fieldModifier = Modifier.onFocusLeft { onChange { it.leftAmount() } }, errorText = draft.hint,
+                    )
+                    LabeledField("Unit", draft.unit, { text -> onChange { it.copy(unit = text) } }, Modifier.width(76.dp), container = inner)
+                    LabeledField("Ingredient", draft.name, { text -> onChange { it.copy(name = text) } }, Modifier.weight(1f), container = inner)
+                }
+                FieldHint(draft.hint)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabeledField("Note", draft.note, { onChange(draft.copy(note = it)) }, Modifier.weight(1f), container = inner)
-                LabeledField("Section", draft.section, { onChange(draft.copy(section = it)) }, Modifier.weight(1f), container = inner)
+                LabeledField("Note", draft.note, { text -> onChange { it.copy(note = text) } }, Modifier.weight(1f), container = inner)
+                LabeledField("Section", draft.section, { text -> onChange { it.copy(section = text) } }, Modifier.weight(1f), container = inner)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CookIconButton(onClick = onUp) { CookIcon(R.drawable.ic_chevron_up, "Move up") }

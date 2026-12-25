@@ -10,6 +10,9 @@ package com.sabri.recipes.domain
  */
 object QuantityDraft {
     fun resolve(text: String, filledText: String?, original: Double?): Double? =
-        if (filledText != null && text.trim() == filledText.trim()) original
-        else QuantityParser.parse(text)
+        if (untouched(text, filledText)) original else QuantityParser.parse(text)
+
+    /** The field still (or again) holds what it was filled with. */
+    fun untouched(text: String, filledText: String?): Boolean =
+        filledText != null && text.trim() == filledText.trim()
 }

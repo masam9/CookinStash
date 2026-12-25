@@ -170,6 +170,9 @@ fun fieldColors(container: Color = MaterialTheme.colorScheme.surface): TextField
  * changes height or moves. It fades in while [steadyHelperShown] and is invisible otherwise; TalkBack
  * only sees it while it's shown, and reads it out when it appears. With [isError] it is also the
  * field's error, which TalkBack reads with the field.
+ *
+ * [errorText] is for a field that's too narrow for its hint: only TalkBack gets it here, and a [FieldHint]
+ * below shows it.
  */
 @Composable
 fun LabeledField(
@@ -189,8 +192,9 @@ fun LabeledField(
     trailingIcon: (@Composable () -> Unit)? = null,
     steadyHelper: String? = null,
     steadyHelperShown: Boolean = false,
+    errorText: String? = null,
 ) {
-    val fieldError = steadyHelper?.takeIf { isError && steadyHelperShown }
+    val fieldError = errorText ?: steadyHelper?.takeIf { isError && steadyHelperShown }
     Column(modifier) {
         Text(
             label,
@@ -209,7 +213,7 @@ fun LabeledField(
             placeholder = placeholder?.let { { Text(it) } },
             singleLine = singleLine,
             minLines = minLines,
-            isError = isError,
+            isError = isError || errorText != null,
             keyboardOptions = keyboardOptions,
             visualTransformation = visualTransformation,
             trailingIcon = trailingIcon,
@@ -236,6 +240,33 @@ fun LabeledField(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/**
+ * What's wrong with a field in the row above it, over the full width. It comes and goes the smooth way
+ * for errors: a fade while the space opens or closes. TalkBack reads it out when it appears.
+ */
+@Composable
+fun FieldHint(text: String?, modifier: Modifier = Modifier) {
+    // The live region is always there, so TalkBack notices the text that comes into it.
+    Box(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+                fadeIn(Motion.tween(Motion.Medium)) togetherWith fadeOut(Motion.tween(Motion.Short)) using
+                    SizeTransform(clip = false) { _, _ -> Motion.tween(Motion.Medium) }
+            },
+            label = "hint",
+        ) { shown ->
+            if (shown == null) Spacer(Modifier.fillMaxWidth())
+            else Text(
+                shown,
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
