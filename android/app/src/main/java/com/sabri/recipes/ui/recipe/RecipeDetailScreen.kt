@@ -793,7 +793,11 @@ private fun IngredientRow(
                         // The name keeps its room: with a large font, a long amount wraps instead.
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints.copy(maxWidth = (constraints.maxWidth * AMOUNT_SHARE).toInt()))
-                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                            // Wrapped text is as wide as it was allowed to be. It only needs its longest line.
+                            val lines = amountLayout[0]?.takeIf { it.lineCount > 1 }
+                            val unused = lines?.let { l -> (0 until l.lineCount).minOf { l.getLineLeft(it) }.toInt() } ?: 0
+                            val width = (placeable.width - unused).coerceIn(0, placeable.width)
+                            layout(width, placeable.height) { placeable.place(width - placeable.width, 0) }
                         }
                         .then(
                             if (shown.spoken == shown.amount) Modifier
