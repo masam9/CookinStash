@@ -129,6 +129,16 @@ class EditAmountTest {
         assertTrue(draftChanged(recipe(empty, IngredientDraft(key = 9).typed("a pinch")), loaded))
     }
 
+    @Test fun backAsksForATypedRangeAlsoWithoutAName() {
+        val kept = stored(1.0, "clove", "1-3")
+        val nameless = kept.copy(name = "")
+        val loaded = recipe(kept).savable()
+        assertTrue(draftChanged(recipe(kept, IngredientDraft(key = 9).typed("1-2")), loaded))
+        assertFalse(draftChanged(recipe(kept, IngredientDraft(key = 9).typed("1-2").typed("")), loaded))
+        // An untouched one doesn't.
+        assertFalse(draftChanged(recipe(nameless), recipe(nameless).savable()))
+    }
+
     @Test fun saveStopsAtTheFirstMistake() {
         val good = stored(1.0, null, null)
         val bad = IngredientDraft(key = 7, name = "salt").typed("a pinch")

@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -216,8 +217,8 @@ class EditViewModel(private val repo: RecipeRepository, private val recipeId: Lo
 private const val NUMBERS_ITEM = 1
 private const val FIRST_INGREDIENT_ITEM = 3
 
-/** Room a hint needs below its row to count as in view. */
-private val HintRoom = 48.dp
+/** Room a hint needs below its row to count as in view. It grows with the font size, like the hint. */
+private val HintRoom = 48.sp
 
 @Composable
 fun EditRecipeScreen(recipeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {

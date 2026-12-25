@@ -39,6 +39,10 @@ data class IngredientDraft(
             else -> null
         }
 
+    /** I typed a range or something the app can't read. Leaving asks first, also in a row without a name. */
+    val typedMoreThanANumber: Boolean
+        get() = mistake != null || !QuantityDraft.untouched(quantity, filledQuantity) && QuantityParser.read(quantity) is AmountInput.Range
+
     /** The hint to show now, if any. */
     val hint: String? get() = if (amountChecked) mistake?.hint else null
 
@@ -164,8 +168,8 @@ fun EditDraft.savable(): SavableRecipe = SavableRecipe(
 
 /**
  * Whether leaving now would lose something: what Save would write differs from what it would have
- * written right after loading ([loaded]), or I typed an amount the app can't read. False until the
+ * written right after loading ([loaded]), or I typed a range or an amount the app can't read. False until the
  * recipe has loaded.
  */
 fun draftChanged(current: EditDraft, loaded: SavableRecipe?): Boolean =
-    loaded != null && (current.savable() != loaded || current.ingredients.any { it.mistake != null })
+    loaded != null && (current.savable() != loaded || current.ingredients.any { it.typedMoreThanANumber })
