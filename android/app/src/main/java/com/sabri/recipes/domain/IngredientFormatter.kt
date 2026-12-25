@@ -38,7 +38,7 @@ object IngredientFormatter {
     // against the fraction itself. So 0.33 shows "⅓" (1% off), but 0.3 stays "0.3" (10% off) and
     // 12.3 stays "12.3". Gemini sends ⅓ as 0.33, so this has to forgive at least 1%. Not metric, a
     // whole number counts as a fraction of size 1 (see nearWhole).
-    private const val FRACTION_TOLERANCE = 0.015
+    internal const val FRACTION_TOLERANCE = 0.015
 
     // Metric amounts show a whole number only when that is within 1% of the real value
     // (9.95 g -> "10", 10.5 g -> "10.5").
@@ -59,7 +59,7 @@ object IngredientFormatter {
         "l", "liter", "liters", "litre", "litres",
     )
 
-    private fun normalizeUnit(unit: String): String = unit.trim().lowercase().removeSuffix(".")
+    internal fun normalizeUnit(unit: String): String = unit.trim().lowercase().removeSuffix(".")
 
     private fun isMetric(unit: String?): Boolean = unit != null && normalizeUnit(unit) in METRIC
 
@@ -116,12 +116,45 @@ object IngredientFormatter {
     // "12.50" -> "12.5", "3.00" -> "3". BigDecimal never uses the phone's decimal comma.
     private fun plain(d: BigDecimal): String = d.stripTrailingZeros().toPlainString()
 
-    /** "200 g spaghetti, minced" style line used for copy/share. */
-    fun line(quantity: Double?, unit: String?, name: String, note: String?): String = buildString {
-        val q = formatQuantity(quantity, unit)
-        if (q.isNotEmpty()) append(q).append(' ')
-        if (!unit.isNullOrBlank()) append(unit).append(' ')
-        append(name)
-        if (!note.isNullOrBlank()) append(", ").append(note)
-    }.trim()
+    /** "1–3". One number when both look the same. Also what Edit fills the amount field with. */
+    fun formatRange(from: Double, to: Double, unit: String? = null): String = joinRange(from, to, unit, "–")
+
+    private fun joinRange(from: Double, to: Double, unit: String?, between: String): String {
+        val low = formatQuantity(from, unit)
+        val high = formatQuantity(to, unit)
+        return if (low == high) low else "$low$between$high"
+    }
+
+    /** An ingredient as it's shown: amount and unit, the same for TalkBack, and what's left of the note. */
+    class Shown(val amount: String, val spoken: String, val note: String?)
+
+    /**
+     * The stored [quantity], [unit] and [note] for [toServings]. A range in the note ([AmountRange])
+     * becomes part of the amount, and the servings change both of its numbers.
+     */
+    fun shown(quantity: Double?, unit: String?, note: String?, fromServings: Int? = null, toServings: Int? = null): Shown {
+        fun scaled(q: Double?) = scale(q, fromServings, toServings, unit)
+        fun withUnit(amount: String) = listOf(amount, unit.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        val range = AmountRange.find(quantity, unit, note)
+        val from = scaled(range?.from)
+        val to = scaled(range?.to)
+        if (range == null || from == null || to == null) {
+            val amount = withUnit(formatQuantity(scaled(quantity), unit))
+            return Shown(amount, amount, note?.takeIf { it.isNotBlank() })
+        }
+        // "1–3" is often read out as "1 3".
+        return Shown(withUnit(joinRange(from, to, unit, "–")), withUnit(joinRange(from, to, unit, " to ")), range.rest)
+    }
+
+    /** "200 g spaghetti, minced" style line used for copy/share, from what's stored, for [toServings]. */
+    fun line(
+        quantity: Double?, unit: String?, name: String, note: String?, fromServings: Int? = null, toServings: Int? = null,
+    ): String {
+        val shown = shown(quantity, unit, note, fromServings, toServings)
+        return buildString {
+            if (shown.amount.isNotEmpty()) append(shown.amount).append(' ')
+            append(name)
+            if (shown.note != null) append(", ").append(shown.note)
+        }.trim()
+    }
 }
