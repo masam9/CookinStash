@@ -1,25 +1,16 @@
 package com.sabri.recipes.domain
 
 /** The app's color, chosen in Settings → Appearance. [id] is what gets stored (`app_color`). */
-enum class AppColor(val id: String, val label: String, val description: String) {
-    COOKINSTASH("cookinstash", "CookinStash", "The default. Basil green with the honey yellow accent."),
-    WALLPAPER("wallpaper", "Wallpaper", "Material You. The colors follow your wallpaper."),
-    ROSE_WATER(
-        "rose_water", "Rose water",
-        "Pale pink for soft areas, a deeper rose for buttons in light mode so text stays readable.",
-    ),
-    TOMATO(
-        "tomato", "Tomato",
-        "A warm red. The error card stays a different, pinker red with an icon, so the two aren't confused.",
-    ),
-    TANGERINE(
-        "tangerine", "Tangerine",
-        "Orange. Buttons use a deep burnt orange in light mode, because bright orange can't carry white text.",
-    ),
-    BLUEBERRY("blueberry", "Blueberry", "A calm blue."),
-    LAVENDER("lavender", "Lavender", "A soft purple."),
-    COCOA("cocoa", "Cocoa", "A warm brown."),
-    PEPPER("pepper", "Pepper", "Neutral grey, for people who want no color at all.");
+enum class AppColor(val id: String, val label: String) {
+    COOKINSTASH("cookinstash", "CookinStash"),
+    WALLPAPER("wallpaper", "Wallpaper"),
+    ROSE_WATER("rose_water", "Rose water"),
+    TOMATO("tomato", "Tomato"),
+    TANGERINE("tangerine", "Tangerine"),
+    BLUEBERRY("blueberry", "Blueberry"),
+    LAVENDER("lavender", "Lavender"),
+    COCOA("cocoa", "Cocoa"),
+    PEPPER("pepper", "Pepper");
 
     companion object {
         val DEFAULT = COOKINSTASH

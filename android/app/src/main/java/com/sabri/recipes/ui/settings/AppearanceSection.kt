@@ -29,12 +29,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,13 +62,19 @@ import com.sabri.recipes.ui.theme.appColorScheme
 
 private const val PerRow = 5
 
+/** Room above and below each color, inside the area I can tap. */
+private val OptionPadding = 6.dp
+
 /**
  * Settings → Appearance: the mode (System / Light / Dark) and the color. Both are saved and
  * applied the moment they are tapped; the Save button further down is only for the Gemini fields.
- * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal); choosing
- * what's already selected, or a mode that doesn't change the colors, has no circle. While [arriving]
- * (the settings sheet coming up), the heading, the mode and the colors rise in as sections 0 to 2 and
- * the circles pop in one after another.
+ * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal). Another color
+ * also runs along the circle's edge, like paint. Choosing what's already selected, or a mode that
+ * doesn't change the colors, has no circle. While [arriving] (the settings sheet coming up), the
+ * heading, the mode and the colors rise in as sections 0 to 2 and the circles pop in one after another.
+ *
+ * Nothing here may change its size or place with the color. The circle shows the old and the new screen
+ * at once, and they have to line up.
  */
 @Composable
 fun AppearanceSection(
@@ -78,7 +87,7 @@ fun AppearanceSection(
     val reveal = LocalThemeReveal.current
     val dark = LocalAppDarkTheme.current
     val systemDark = isSystemInDarkTheme()
-    fun change(from: Offset?, apply: () -> Unit) = reveal?.change(from, apply) ?: apply()
+    fun change(from: Offset?, paint: Color?, apply: () -> Unit) = reveal?.change(from, paint, apply) ?: apply()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeading("Appearance", Modifier.sheetRise(arriving, 0))
 
@@ -95,7 +104,7 @@ fun AppearanceSection(
                         next == mode -> Unit
                         // "System" while the phone already has the same mode: the colors stay, no circle.
                         next.isDark(systemDark) == dark -> onMode(next)
-                        else -> change(segmentCenter(modeControl[0], i, modes.size)) { onMode(next) }
+                        else -> change(segmentCenter(modeControl[0], i, modes.size), paint = null) { onMode(next) }
                     }
                 },
                 modifier = Modifier.onPlaced { modeControl[0] = it },
@@ -109,10 +118,9 @@ fun AppearanceSection(
             ColorGrid(
                 AppColor.entries,
                 selected = color,
-                onSelect = { option, from -> if (option != color) change(from) { onColor(option) } },
+                onSelect = { option, from, paint -> if (option != color) change(from, paint) { onColor(option) } },
                 arriving = arriving,
             )
-            Text(color.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -124,20 +132,27 @@ private fun GroupLabel(text: String) {
 
 /**
  * Circles in a grid, five per row, like "Wallpaper & style" on Pixel phones. One group where exactly
- * one option is selected, so TalkBack reads e.g. "Rose water, selected, 3 of 9".
+ * one option is selected, so TalkBack reads e.g. "Rose water, selected, 3 of 9". The grid ends at the
+ * last names: the padding below them isn't counted, so the next section is as far away as everywhere else.
  */
 @Composable
-private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor, Offset?) -> Unit, arriving: Boolean) {
+private fun ColorGrid(colors: List<AppColor>, selected: AppColor, onSelect: (AppColor, Offset?, Color) -> Unit, arriving: Boolean) {
     val dark = LocalAppDarkTheme.current
-    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val withoutPadding = Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height - OptionPadding.roundToPx()) { placeable.place(0, 0) }
+    }
+    Column(withoutPadding.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         colors.chunked(PerRow).forEachIndexed { rowIndex, row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEachIndexed { i, option ->
+                    val scheme = appColorScheme(option, dark)
                     ColorOption(
                         option = option,
-                        scheme = appColorScheme(option, dark),
+                        scheme = scheme,
                         selected = option == selected,
-                        onClick = { from -> onSelect(option, from) },
+                        // The paint is this color's own primary: the theme still has the old one now.
+                        onClick = { from -> onSelect(option, from, scheme.primary) },
                         modifier = Modifier.weight(1f),
                         circleModifier = Modifier.sheetPop(arriving, rowIndex * PerRow + i),
                     )
@@ -178,7 +193,7 @@ private fun ColorOption(
                 onClick = { onClick(circle[0]?.takeIf { it.isAttached }?.boundsInRoot()?.center) },
             )
             .heightIn(min = 48.dp)
-            .padding(vertical = 6.dp),
+            .padding(vertical = OptionPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -211,13 +226,22 @@ private fun ColorOption(
         Spacer(Modifier.size(6.dp))
         // The name may wrap onto two lines ("Rose water" on narrow phones); never shortened with dots.
         // A single long word ("CookinStash" with a large font) is hyphenated instead of cut anywhere.
-        Text(
-            option.label,
-            style = MaterialTheme.typography.labelSmall.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
+        val name = @Composable { bold: Boolean, nameModifier: Modifier ->
+            Text(
+                option.label,
+                nameModifier,
+                style = MaterialTheme.typography.labelSmall.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph),
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            // Bold is wider and can need one more line. An invisible bold copy keeps that room, so
+            // selecting a color never makes the row taller.
+            name(true, Modifier.alpha(0f).clearAndSetSemantics {})
+            name(selected, Modifier)
+        }
     }
 }
 

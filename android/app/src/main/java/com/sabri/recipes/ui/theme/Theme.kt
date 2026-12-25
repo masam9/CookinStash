@@ -113,8 +113,8 @@ fun appColorScheme(color: AppColor, dark: Boolean): ColorScheme {
 /**
  * The app theme: the chosen [color] in the chosen [mode]. [AppMode.SYSTEM] follows the phone;
  * Light and Dark override it. Both apply at once, without restarting the app; when they're changed in
- * Settings, the new colors spread out in a circle on top (ThemeReveal). Also provides
- * [LocalReduceMotion] from the phone's animation setting.
+ * Settings, the new colors spread out in a circle on top, and another color looks like paint
+ * (ThemeReveal). Also provides [LocalReduceMotion] from the phone's animation setting.
  */
 @Composable
 fun RecipeTheme(color: AppColor = AppColor.DEFAULT, mode: AppMode = AppMode.DEFAULT, content: @Composable () -> Unit) {

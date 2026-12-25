@@ -43,7 +43,12 @@ no screen grows out of a button like an app launching.
 | `Motion.Screen` | 300 ms | Moving between screens (shared axis), whole-list changes |
 | `Motion.RecipeOpen` | 400 ms | Opening a recipe from its picture |
 | `Motion.Resize` | 400 ms | Cards resizing and moving between big cards and the grid |
-| `Motion.Reveal` | 400 ms | The circle with the new colors covering the screen |
+| `Motion.Reveal` | 400 ms | The circle covering the screen when light/dark changes |
+| `Motion.Paint`, `PaintSpread` | 560 ms, cubic-bezier(0.32, 0.06, 0.3, 1) | The circle covering the screen when the app color changes |
+| `Motion.PaintPastCornerDp` | 60 dp | How far the paint's edge runs past the farthest corner, so the band leaves the screen smoothly |
+| `Motion.PaintWidthDp`, `PaintWidthGrowDp` | 30 dp, plus 70 dp until the end | The width of the band of paint along the edge |
+| `Motion.PaintStrength`, `PaintFadeStart` | 0.85, from 45 % of the time evenly down to 0 | How strong the paint is at its edge |
+| `Motion.PaintThinAt`, `PaintThinStrength`, `PaintSoftDp` | 40 % of the width behind the edge, 0.35 of the strength; 1 dp | How the paint thins out behind the edge, and how soft the edge is |
 | `Motion.Enter` | cubic-bezier(0.2, 0, 0, 1) | Things arriving (decelerate) |
 | `Motion.Exit` | cubic-bezier(0.3, 0, 1, 1) | Things leaving (accelerate) |
 | `Motion.Gentle` | cubic-bezier(0.4, 0, 0.2, 1) | Opening a recipe from its picture: slow start, slow end, spread evenly |
@@ -103,7 +108,8 @@ Use the tokens. Don't write raw durations or easing curves in screens.
 | Dialogs and menus | **Simple** | Fade in plus scale from 95 %, 200 ms. Out in 150 ms. |
 | Filtering by category | Creative | Row by row (`CategorySwitch`). A row is one big card, or both cards of a row in the grid. Each old row slides 40 dp to the side and fades out (linear, 200 ms); 170 ms after it started, when it's at 15 %, the new row slides in from the side of the tapped chip and fades in (300 ms, Enter). The next row starts 70 ms later, at most 5 rows apart. So rows above already show the new cards while rows below still show the old ones: the list is never empty, and old and new are never both clearly visible in one place. Timed from the tap, also when the new list takes a moment. The first rows' pictures are loaded before they come in, so a card never shows a grey box. Not the recipe tabs' `ContentSwitch` timing: there the old content is gone before the new one starts, which can't be seen with text but blinks with big pictures. Typing in the search field filters without it. The chip spreads its honey color and pops its check. |
 | Big cards ↔ grid | Creative | Each card shrinks or grows and moves to its new place (400 ms), fully visible the whole time. Its text fades out in the first 80 ms and back in during the last 120 ms. Cards that only now come on screen rise in staggered. No fade of the whole list. |
-| Light/dark mode and app color | Creative | The whole app switches underneath, and the old screen shrinks away through a circle that grows from the tapped circle or segment (400 ms, soft edge), covering everything including the status and navigation bars. One circle at a time. Nothing animates its own color meanwhile. |
+| Light/dark mode | Creative | The whole app switches underneath, and the old screen shrinks away through a circle that grows from the tapped segment (`Reveal`, 400 ms, soft edge), covering everything including the status and navigation bars. One circle at a time. Nothing animates its own color meanwhile. The layout must be the same before and after a color or mode change, otherwise old and new don't line up in the circle. |
+| App color | Creative | The same circle, growing from the tapped color, with a band of the new `primary` along the inside of its edge, like wet paint (`Paint`, 560 ms). The band is strongest right at the edge, thins out behind it, gets wider on the way and fades once the circle is big. The edge runs past the farthest corner, so the band leaves the screen and doesn't stop in it. The numbers are in `Motion.kt` (`Paint…`). |
 | Deleting a recipe or category | **Simple** | Shrinks to 90 % and fades, 200 ms; the rest slides up. |
 | Reordering (categories, ingredients on Edit) | **Simple** | Rows move to their new place, no lift, no pop. |
 | Lists changing (adding an ingredient, search) | **Simple** | New items fade in, the rest move to their new place. |

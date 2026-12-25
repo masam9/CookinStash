@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -46,7 +47,10 @@ import kotlin.math.roundToInt
 /**
  * Changing the app color or mode (docs/design/MOTION.md): the whole app switches to the new colors at
  * once underneath, and a picture of the old screen is drawn on top. A round hole in it grows from
- * the tapped spot until the old picture is gone, so the new colors spread out in a circle.
+ * the tapped spot until the old picture is gone, so the new colors spread out in a circle. For
+ * another color, a band of that color runs along the inside of the circle's edge, like wet paint.
+ *
+ * Old and new are on screen together, so the layout has to be the same before and after the change.
  *
  * The picture is a copy of the whole window (PixelCopy), so the circle also covers the status and
  * navigation bar areas. Only one circle runs at a time: a new change finishes the running one at
@@ -60,7 +64,17 @@ class ThemeReveal internal constructor(
 ) {
     internal var snapshot by mutableStateOf<ImageBitmap?>(null)
     internal var center by mutableStateOf(Offset.Zero)
+
+    /** The new color running along the circle's edge, or null for light/dark. Set together with [snapshot]. */
+    internal var paint by mutableStateOf<Color?>(null)
+
+    /** How far the circle is, 0 to 1. With [paint] it's the even time, and [Motion] puts the curve on it. */
     internal val progress = Animatable(0f)
+
+    /** The circle's radius right now. [softEdge] only counts without paint: its edge runs further anyway. */
+    internal fun radius(width: Float, height: Float, density: Float, softEdge: Float): Float =
+        if (paint == null) Motion.revealRadius(progress.value, center, width, height, softEdge)
+        else Motion.paintEdge(progress.value, center, width, height, density)
 
     /**
      * False while the circle hasn't passed the status bar yet: the status bar icons keep their old
@@ -72,8 +86,11 @@ class ThemeReveal internal constructor(
     private val runs = SingleRun()
     private var job: Job? = null
 
-    /** Applies [apply] (the color or mode change) behind a circle growing from [from] (root coordinates). */
-    fun change(from: Offset?, apply: () -> Unit) {
+    /**
+     * Applies [apply] (the color or mode change) behind a circle growing from [from] (root coordinates).
+     * [paint] is the new color for the band along its edge; without it, the circle has no band.
+     */
+    fun change(from: Offset?, paint: Color? = null, apply: () -> Unit) {
         val run = runs.start()
         val running = snapshot != null
         job?.cancel()
@@ -95,13 +112,15 @@ class ThemeReveal internal constructor(
             }
             progress.snapTo(0f)
             center = from
+            this@ThemeReveal.paint = paint
             snapshot = shot
             barsShowNew = false
             apply()
             try {
-                progress.animateTo(1f, Motion.tween(Motion.Reveal, Motion.Enter)) {
+                val spec = if (paint == null) Motion.tween<Float>(Motion.Reveal, Motion.Enter) else Motion.tween(Motion.Paint, LinearEasing)
+                progress.animateTo(1f, spec) {
                     if (!barsShowNew) {
-                        val radius = Motion.revealRadius(value, center, view.width.toFloat(), view.height.toFloat(), 0f)
+                        val radius = radius(view.width.toFloat(), view.height.toFloat(), view.resources.displayMetrics.density, softEdge = 0f)
                         if (Motion.revealCoversTop(center, radius, view.width.toFloat())) barsShowNew = true
                     }
                 }
@@ -151,7 +170,8 @@ fun rememberThemeReveal(): ThemeReveal {
 
 /**
  * Draws the old screen with the growing hole. Goes on top of everything, filling the whole window
- * (edge to edge, so also behind the system bars). The hole's edge is soft over 1.5 dp.
+ * (edge to edge, so also behind the system bars). The hole's edge is soft over 1.5 dp. The paint is drawn
+ * after the hole, so it covers the new screen for a moment.
  */
 @Composable
 fun ThemeRevealOverlay(reveal: ThemeReveal) {
@@ -159,7 +179,7 @@ fun ThemeRevealOverlay(reveal: ThemeReveal) {
     Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         drawImage(shot, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
         val soft = 1.5.dp.toPx()
-        val radius = Motion.revealRadius(reveal.progress.value, reveal.center, size.width, size.height, soft)
+        val radius = reveal.radius(size.width, size.height, density, softEdge = soft)
         if (radius > 0f) {
             val solid = ((radius - soft) / radius).coerceIn(0f, 1f)
             drawCircle(
@@ -175,5 +195,17 @@ fun ThemeRevealOverlay(reveal: ThemeReveal) {
                 blendMode = BlendMode.DstOut,
             )
         }
+        val paint = reveal.paint ?: return@Canvas
+        val band = Motion.paintBand(reveal.progress.value, radius, density) ?: return@Canvas
+        drawCircle(
+            brush = Brush.radialGradient(
+                // Always the same color, also where it's invisible, so there's no grey in between.
+                *Array(band.places.size) { i -> band.places[i] to paint.copy(alpha = band.strengths[i]) },
+                center = reveal.center,
+                radius = band.radius,
+            ),
+            radius = band.radius,
+            center = reveal.center,
+        )
     }
 }
