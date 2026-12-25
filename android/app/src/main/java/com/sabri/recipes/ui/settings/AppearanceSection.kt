@@ -68,11 +68,10 @@ private val OptionPadding = 6.dp
 /**
  * Settings → Appearance: the mode (System / Light / Dark) and the color. Both are saved and
  * applied the moment they are tapped; the Save button further down is only for the Gemini fields.
- * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal), for another
- * color with that color along the edge, like paint. Choosing
- * what's already selected, or a mode that doesn't change the colors, has no circle. While [arriving]
- * (the settings sheet coming up), the heading, the mode and the colors rise in as sections 0 to 2 and
- * the circles pop in one after another.
+ * The new colors spread out in a circle from the tapped circle or segment (ThemeReveal). Another color
+ * also runs along the circle's edge, like paint. Choosing what's already selected, or a mode that
+ * doesn't change the colors, has no circle. While [arriving] (the settings sheet coming up), the
+ * heading, the mode and the colors rise in as sections 0 to 2 and the circles pop in one after another.
  *
  * Nothing here may change its size or place with the color. The circle shows the old and the new screen
  * at once, and they have to line up.
