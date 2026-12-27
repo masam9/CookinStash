@@ -5,10 +5,13 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### Added
 - Export all your recipes, categories and pictures into one backup file, and import them again, for example on a new phone
 - The title on Home shows the category you picked
 - Amounts like "1–3 cloves" are shown as a real range, and both numbers change with the servings, also in recipes you already have
+- In Edit, you can type a range like "1-3" as an amount
 
 ### Changed
 - When a video takes long to load, the app now tells you that slow internet can be the reason
@@ -27,7 +30,10 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 - While your Gemini key is shown in the settings, it no longer appears in screenshots and the recent apps view
 - Edit now tells you when it can't read an amount, instead of saving it as empty
 - An amount like "1,000" is no longer saved as 1
+- Edit now tells you when you enter 0 servings, instead of saving it
 - Picking another app color no longer makes the settings jump and show things twice for a moment
+
+**Full Changelog**: https://github.com/masam9/CookinStash/compare/v0.8.2...v0.9.0
 
 ## [0.8.2] - 2026-12-21
 
