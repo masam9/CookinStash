@@ -11,9 +11,9 @@
 [Download](https://github.com/masam9/CookinStash/releases/latest) · [Report a bug](https://github.com/masam9/CookinStash/issues) · [Support on Ko-fi](https://ko-fi.com/masam9)
 
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="23%" alt="My recipes with the category row">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="23%" alt="My stash: the saved recipes with the category row">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.jpg" width="23%" alt="Reading a recipe from a video">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.jpg" width="23%" alt="A recipe with servings and the ingredient checklist">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.jpg" width="23%" alt="A recipe with its ingredient checklist">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.jpg" width="23%" alt="Settings as a glass sheet in dark mode, with the 9 colors">
 </p>
 
