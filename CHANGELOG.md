@@ -5,6 +5,9 @@ The newest version is at the top. Each section below is used as the GitHub Relea
 
 ## [Unreleased]
 
+### Fixed
+- Switching between System, Light and Dark no longer changes the height of the setting or moves what is below it, also with a larger font
+
 ## [0.9.0] - 2026-12-27
 
 ### Added

@@ -9,11 +9,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -624,15 +622,19 @@ fun SegmentedControl(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (checkMark) {
-                        AnimatedVisibility(
-                            visible = isSelected,
-                            enter = expandHorizontally(Motion.tween(Motion.Short)) + scaleIn(Motion.popOrTween(reduce)),
-                            exit = shrinkHorizontally(Motion.tween(Motion.Short)) + fadeOut(Motion.tween(Motion.Short)),
-                            label = "check",
-                        ) {
-                            Row {
+                        // Reserve the check mark's width whether or not this segment is
+                        // selected (#102): expanding it only on selection took 24.dp from
+                        // the label, which could wrap and change the control's height.
+                        // The mark now only fades/scales inside its fixed slot, so the
+                        // label always has the same room and nothing below moves.
+                        Box(Modifier.width(24.dp), contentAlignment = Alignment.CenterStart) {
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = fadeIn(Motion.tween(Motion.Short)) + scaleIn(Motion.popOrTween(reduce)),
+                                exit = fadeOut(Motion.tween(Motion.Short)),
+                                label = "check",
+                            ) {
                                 CookIcon(R.drawable.ic_check, null, tint = color, size = 18.dp)
-                                Spacer(Modifier.width(6.dp))
                             }
                         }
                     }
